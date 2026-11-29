@@ -7,6 +7,8 @@ import {
   FileText,
   GitCompareArrows,
   Loader2,
+  Maximize2,
+  Minimize2,
   Plus,
   Search,
   UserSearch,
@@ -14,50 +16,6 @@ import {
 
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-
-interface UseAutoResizeTextareaProps {
-  minHeight: number;
-  maxHeight?: number;
-}
-
-function useAutoResizeTextarea({ minHeight, maxHeight }: UseAutoResizeTextareaProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const adjustHeight = useCallback(
-    (reset?: boolean) => {
-      const textarea = textareaRef.current;
-      if (!textarea) return;
-
-      if (reset) {
-        textarea.style.height = `${minHeight}px`;
-        return;
-      }
-
-      textarea.style.height = `${minHeight}px`;
-      const newHeight = Math.max(
-        minHeight,
-        Math.min(textarea.scrollHeight, maxHeight ?? Number.POSITIVE_INFINITY),
-      );
-      textarea.style.height = `${newHeight}px`;
-    },
-    [minHeight, maxHeight],
-  );
-
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (textarea) {
-      textarea.style.height = `${minHeight}px`;
-    }
-  }, [minHeight]);
-
-  useEffect(() => {
-    const handleResize = () => adjustHeight();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [adjustHeight]);
-
-  return { textareaRef, adjustHeight };
-}
 
 interface SlashCommand {
   command: string;
@@ -131,6 +89,9 @@ export interface VercelV0ChatProps {
   userRole?: string;
 }
 
+const SINGLE_LINE_HEIGHT = 36;
+const MAX_TEXTAREA_HEIGHT = 200;
+
 export function VercelV0Chat({
   onSend,
   onNewChat,
@@ -143,14 +104,44 @@ export function VercelV0Chat({
 }: VercelV0ChatProps) {
   const [value, setValue] = useState("");
   const [mode, setMode] = useState<"chat" | "report">("chat");
+  const [isMultiLine, setIsMultiLine] = useState(false);
+  const [forceExpanded, setForceExpanded] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
 
-  const { textareaRef, adjustHeight } = useAutoResizeTextarea({
-    minHeight: compact ? 44 : 52,
-    maxHeight: 200,
-  });
+  const isExpanded = isMultiLine || forceExpanded;
+
+  const syncTextareaLayout = useCallback((nextValue: string, reset?: boolean) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+
+    if (reset || !nextValue) {
+      textarea.style.height = `${SINGLE_LINE_HEIGHT}px`;
+      setIsMultiLine(false);
+      return;
+    }
+
+    textarea.style.height = `${SINGLE_LINE_HEIGHT}px`;
+    const scrollH = textarea.scrollHeight;
+    const hasNewline = nextValue.includes("\n");
+    const multi = hasNewline || scrollH > SINGLE_LINE_HEIGHT + 8;
+
+    const clamped = Math.max(
+      SINGLE_LINE_HEIGHT,
+      Math.min(scrollH, MAX_TEXTAREA_HEIGHT),
+    );
+    textarea.style.height = `${clamped}px`;
+    setIsMultiLine(multi);
+  }, []);
+
+  useEffect(() => {
+    const handleResize = () => syncTextareaLayout(value);
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [syncTextareaLayout, value]);
 
   const isSlashOpen = value.startsWith("/") && !value.includes("\n");
   const slashFilter = isSlashOpen ? value.slice(1).toLowerCase() : "";
@@ -180,7 +171,7 @@ export function VercelV0Chat({
   const applySlashCommand = (cmd: SlashCommand) => {
     setValue(cmd.prompt);
     requestAnimationFrame(() => {
-      adjustHeight();
+      syncTextareaLayout(cmd.prompt);
       textareaRef.current?.focus();
     });
   };
@@ -199,7 +190,8 @@ export function VercelV0Chat({
         : raw;
 
     setValue("");
-    adjustHeight(true);
+    setForceExpanded(false);
+    syncTextareaLayout("", true);
     await onSend?.(finalMessage);
   };
 
@@ -223,6 +215,7 @@ export function VercelV0Chat({
       if (e.key === "Escape") {
         e.preventDefault();
         setValue("");
+        syncTextareaLayout("", true);
         return;
       }
     }
@@ -236,8 +229,8 @@ export function VercelV0Chat({
   const resolvedPlaceholder =
     placeholder ??
     (mode === "report"
-      ? "Descreve o relatório PDF e Excel a gerar (ou escreve / para comandos)..."
-      : "Escreve / para ver comandos e análises rápidas...");
+      ? "Descreve o relatório PDF e Excel..."
+      : "Escreve / para comandos ou pergunta...");
 
   return (
     <div
@@ -265,7 +258,7 @@ export function VercelV0Chat({
       <div className="w-full relative">
         {/* Slash Commands Popover */}
         {isSlashOpen && filteredCommands.length > 0 && (
-          <div className="absolute bottom-full left-0 right-0 mb-2 z-30 rounded-2xl bg-[#2a2a29] border border-white/[0.1] shadow-[0_16px_40px_rgba(0,0,0,0.5)] p-1.5 max-h-72 overflow-y-auto">
+          <div className="absolute bottom-full left-0 right-0 mb-2 z-30 rounded-2xl bg-[#2a2a29] border border-white/[0.1] shadow-[0_16px_40px_rgba(0,0,0,0.5)] p-1.5 max-h-72 overflow-y-auto animate-chat-step-enter">
             <div className="px-3 py-1.5 text-[11px] font-medium text-neutral-400">
               Comandos rápidos
             </div>
@@ -302,100 +295,140 @@ export function VercelV0Chat({
           </div>
         )}
 
-        {/* Composer Surface */}
-        <div className="relative bg-[#2b2b2b] rounded-2xl border border-white/[0.1] shadow-[0_12px_36px_rgba(0,0,0,0.35)] focus-within:border-white/[0.2] transition-colors">
-          <div className="overflow-y-auto">
+        {/* Morphing Composer Surface (Single-line pill <-> Multi-line expanded card) */}
+        <div
+          className={cn(
+            "relative bg-[#2b2b2b] border border-white/[0.1] shadow-[0_12px_36px_rgba(0,0,0,0.35)] focus-within:border-white/[0.2]",
+            "flex flex-wrap items-center transition-all duration-200 ease-out",
+            isExpanded
+              ? "rounded-[22px] px-3.5 pt-3 pb-2.5 gap-y-2"
+              : "rounded-[28px] px-2.5 py-1.5 gap-x-1.5",
+          )}
+        >
+          {/* Optional expand/collapse button in expanded mode (top-right, like ChatGPT) */}
+          {isExpanded && (
+            <button
+              type="button"
+              onClick={() => {
+                setForceExpanded((prev) => !prev);
+                textareaRef.current?.focus();
+              }}
+              title={forceExpanded ? "Reduzir caixa" : "Expandir caixa"}
+              className="absolute top-2.5 right-3 p-1.5 rounded-lg text-neutral-500 hover:text-neutral-200 hover:bg-white/[0.06] transition-colors z-10"
+            >
+              {forceExpanded ? (
+                <Minimize2 className="w-3.5 h-3.5" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+
+          {/* Textarea stays mounted in the exact same parent to preserve focus during morph */}
+          <div
+            className={cn(
+              "transition-all duration-200 ease-out",
+              isExpanded
+                ? "order-1 w-full basis-full pr-8"
+                : "order-2 flex-1 min-w-[140px]",
+            )}
+          >
             <Textarea
               ref={textareaRef}
               value={value}
               disabled={isLoading}
+              rows={1}
               onChange={(e) => {
-                setValue(e.target.value);
-                adjustHeight();
+                const next = e.target.value;
+                setValue(next);
+                syncTextareaLayout(next);
               }}
               onKeyDown={handleKeyDown}
               placeholder={resolvedPlaceholder}
               className={cn(
-                "w-full px-4 pt-3.5 pb-1.5",
-                "resize-none",
-                "bg-transparent",
-                "border-none",
-                "text-neutral-100 text-[15px] leading-relaxed",
-                "focus:outline-none",
-                "focus-visible:ring-0 focus-visible:ring-offset-0",
+                "w-full resize-none bg-transparent border-none",
+                "text-neutral-100 text-[15px] leading-6",
+                "focus:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
                 "placeholder:text-neutral-400/75 placeholder:text-[14.5px]",
-                compact ? "min-h-[44px]" : "min-h-[52px]",
+                "min-h-[36px] py-1.5 px-2",
               )}
-              style={{ overflow: "hidden" }}
+              style={{
+                height: `${SINGLE_LINE_HEIGHT}px`,
+                overflowY: isMultiLine ? "auto" : "hidden",
+              }}
             />
           </div>
 
-          <div className="flex items-center justify-between px-3 pb-2.5 pt-1 gap-2">
-            {/* Left controls: + and Chat | Relatório segmented pill */}
-            <div className="flex items-center gap-2">
-              <div className="relative" ref={plusMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setPlusMenuOpen((prev) => !prev)}
-                  title="Ações rápidas"
-                  className={cn(
-                    "w-8 h-8 rounded-lg flex items-center justify-center transition-colors",
-                    plusMenuOpen
-                      ? "bg-white/[0.12] text-white"
-                      : "text-neutral-400 hover:text-white hover:bg-white/[0.08]",
-                  )}
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
+          {/* Left controls: + button & Chat | Relatório mode pill */}
+          <div
+            className={cn(
+              "flex items-center gap-1.5 shrink-0 transition-all duration-200",
+              isExpanded ? "order-2" : "order-1",
+            )}
+          >
+            <div className="relative" ref={plusMenuRef}>
+              <button
+                type="button"
+                onClick={() => setPlusMenuOpen((prev) => !prev)}
+                title="Ações rápidas"
+                className={cn(
+                  "w-8 h-8 rounded-full flex items-center justify-center transition-colors",
+                  plusMenuOpen
+                    ? "bg-white/[0.12] text-white"
+                    : "text-neutral-400 hover:text-white hover:bg-white/[0.08]",
+                )}
+              >
+                <Plus className="w-4 h-4" />
+              </button>
 
-                {plusMenuOpen && (
-                  <div className="absolute bottom-full left-0 mb-2 w-56 rounded-2xl bg-[#2f2f2f] border border-white/[0.1] shadow-2xl p-1.5 z-30 text-[13px]">
+              {plusMenuOpen && (
+                <div className="absolute bottom-full left-0 mb-2 w-56 rounded-2xl bg-[#2f2f2f] border border-white/[0.1] shadow-2xl p-1.5 z-30 text-[13px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      setValue("/");
+                      requestAnimationFrame(() => textareaRef.current?.focus());
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-neutral-200 hover:bg-white/[0.08] transition-colors"
+                  >
+                    <Search className="w-4 h-4 text-neutral-400" />
+                    <span>Ver comandos (/)</span>
+                  </button>
+
+                  {onNewChat && (
                     <button
                       type="button"
                       onClick={() => {
                         setPlusMenuOpen(false);
-                        setValue("/");
-                        requestAnimationFrame(() => textareaRef.current?.focus());
+                        onNewChat();
                       }}
                       className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-neutral-200 hover:bg-white/[0.08] transition-colors"
                     >
-                      <Search className="w-4 h-4 text-neutral-400" />
-                      <span>Ver comandos (/)</span>
+                      <Plus className="w-4 h-4 text-neutral-400" />
+                      <span>Novo chat</span>
                     </button>
+                  )}
 
-                    {onNewChat && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPlusMenuOpen(false);
-                          onNewChat();
-                        }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-neutral-200 hover:bg-white/[0.08] transition-colors"
-                      >
-                        <Plus className="w-4 h-4 text-neutral-400" />
-                        <span>Novo chat</span>
-                      </button>
-                    )}
+                  {canUploadExcel && onOpenExcelImport && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlusMenuOpen(false);
+                        onOpenExcelImport();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-neutral-200 hover:bg-white/[0.08] transition-colors"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
+                      <span>Importar Excel</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
-                    {canUploadExcel && onOpenExcelImport && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPlusMenuOpen(false);
-                          onOpenExcelImport();
-                        }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-neutral-200 hover:bg-white/[0.08] transition-colors"
-                      >
-                        <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-                        <span>Importar Excel</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Segmented Mode Pill */}
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.05] border border-white/[0.06]">
+            {isExpanded && (
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-white/[0.05] border border-white/[0.06] animate-chat-step-enter">
                 <button
                   type="button"
                   onClick={() => setMode("chat")}
@@ -421,39 +454,67 @@ export function VercelV0Chat({
                   Relatório
                 </button>
               </div>
-            </div>
+            )}
+          </div>
 
-            {/* Right controls: Model badge + Send */}
-            <div className="flex items-center gap-2.5">
-              <div className="hidden sm:flex items-center gap-1.5 text-xs">
+          {/* Right controls: Mode pill (compact) / Model badge + Send */}
+          <div className="order-3 ml-auto flex items-center gap-2 shrink-0">
+            {!isExpanded && (
+              <div className="hidden sm:inline-flex items-center p-0.5 rounded-full bg-white/[0.05] border border-white/[0.06]">
+                <button
+                  type="button"
+                  onClick={() => setMode("chat")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-medium transition-all",
+                    mode === "chat"
+                      ? "bg-white/[0.12] text-white"
+                      : "text-neutral-400 hover:text-neutral-200",
+                  )}
+                >
+                  Chat
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode("report")}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-xs font-medium transition-all",
+                    mode === "report"
+                      ? "bg-white/[0.12] text-white"
+                      : "text-neutral-400 hover:text-neutral-200",
+                  )}
+                >
+                  Relatório
+                </button>
+              </div>
+            )}
+
+            {isExpanded && (
+              <div className="hidden sm:flex items-center gap-1.5 text-xs animate-chat-step-enter">
                 <span className="font-medium text-neutral-200">qwen2.5:7b</span>
                 <span className="text-neutral-500">Local</span>
-                <span className="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.06] text-[11px] text-neutral-400">
-                  Determinístico
-                </span>
               </div>
+            )}
 
-              <button
-                type="button"
-                disabled={!value.trim() || isLoading}
-                onClick={() => void submitMessage()}
-                className={cn(
-                  "w-8 h-8 rounded-lg text-sm transition-all flex items-center justify-center",
-                  value.trim() && !isLoading
-                    ? "bg-white text-black hover:bg-neutral-200 cursor-pointer shadow-sm"
-                    : "text-neutral-500 bg-white/[0.06] cursor-not-allowed",
-                )}
-              >
-                {isLoading ? (
-                  <Loader2 className="w-4 h-4 animate-spin text-neutral-300" />
-                ) : (
-                  <ArrowUpIcon
-                    className={cn("w-4 h-4", value.trim() ? "text-black" : "text-neutral-500")}
-                  />
-                )}
-                <span className="sr-only">Enviar</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={!value.trim() || isLoading}
+              onClick={() => void submitMessage()}
+              className={cn(
+                "w-8 h-8 rounded-full text-sm transition-all flex items-center justify-center",
+                value.trim() && !isLoading
+                  ? "bg-white text-black hover:bg-neutral-200 cursor-pointer shadow-sm"
+                  : "text-neutral-500 bg-white/[0.08] cursor-not-allowed",
+              )}
+            >
+              {isLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin text-neutral-300" />
+              ) : (
+                <ArrowUpIcon
+                  className={cn("w-4 h-4", value.trim() ? "text-black" : "text-neutral-500")}
+                />
+              )}
+              <span className="sr-only">Enviar</span>
+            </button>
           </div>
         </div>
 

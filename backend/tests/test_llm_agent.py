@@ -630,3 +630,28 @@ def test_stream_blocks_speculated_email_when_rbac_denied(
     ans = events[-1]["data"]["answer"]
     assert "@" not in ans or "bruno.fake" not in ans
     assert "não tem autorização" in ans.lower()
+
+
+def test_find_researcher_matches_non_contiguous_first_and_last_name(
+    db_session: Session,
+) -> None:
+    from app.models.researcher import Researcher
+
+    db_session.add(
+        Researcher(
+            name="Jorge Manuel Pereira Duque",
+            normalized_name="jorge manuel pereira duque",
+            ciencia_vitae_id="FD15-6377-8559",
+            email="jorge.duque@islagaia.pt",
+            category="Teacher",
+            school_code_raw="EST",
+        )
+    )
+    db_session.commit()
+    direction = make_user(db_session, email="dir.duque@islagaia.pt", role=UserRole.DIRECTION)
+
+    from app.agent.tools import find_researcher
+
+    res = find_researcher(ToolContext(db=db_session, user=direction), "Jorge Duque")
+    assert len(res["matches"]) == 1
+    assert res["matches"][0]["name"] == "Jorge Manuel Pereira Duque"

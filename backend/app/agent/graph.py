@@ -996,6 +996,9 @@ class AgentOrchestrator:
                                 "q1",
                             )
                         )
+                        asks_entities = any(
+                            kw in norm_u for kw in ("de quem", "autores", "quem ")
+                        )
                         answer_has_numbers = bool(re.search(r"\b\d+\b", direct_answer))
                         had_unconfirmed_error = any(
                             tc.get("error") == "unconfirmed_researcher_identifier"
@@ -1012,9 +1015,10 @@ class AgentOrchestrator:
                         if len(tool_calls_meta) == 0 and (
                             (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer)
                             or (asks_metrics and answer_has_numbers)
+                            or (asks_entities and "?" not in direct_answer)
                         ):
                             raise LLMClientError(
-                                "LLM respondeu a pedido analítico sem invocar ferramentas estruturadas."
+                                "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
                             )
 
                 if conversation is None:

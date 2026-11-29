@@ -77,12 +77,21 @@ def find_researcher(ctx: ToolContext, query: str) -> dict[str, Any]:
 
     exact_matches: list[Researcher] = []
     name_matches: list[Researcher] = []
+    name_tokens = [
+        t for t in name_norm.split() if t and t not in {"da", "de", "do", "dos", "das", "e"}
+    ]
 
     for r in all_researchers:
         if cv_norm and r.ciencia_vitae_id and r.ciencia_vitae_id.upper() == cv_norm or email_norm and r.email and r.email.lower() == email_norm:
             exact_matches.append(r)
-        elif name_norm and name_norm in r.normalized_name:
-            name_matches.append(r)
+        elif name_norm:
+            r_tokens = r.normalized_name.split()
+            token_match = bool(name_tokens) and all(
+                any(rt == qt or (len(qt) >= 3 and rt.startswith(qt)) for rt in r_tokens)
+                for qt in name_tokens
+            )
+            if name_norm in r.normalized_name or token_match:
+                name_matches.append(r)
 
     if not can_view_all_researchers(ctx.user.role):
         # Docente só pode consultar os seus próprios dados internos

@@ -8,6 +8,7 @@ import {
   Database,
   FileText,
   LogOut,
+  MessageCircle,
   MessageSquare,
   MoreHorizontal,
   PanelLeftClose,
@@ -90,15 +91,30 @@ export function Sidebar({
   const [showArchived, setShowArchived] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchSelectedIndex, setSearchSelectedIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (searchOpen && isOpen) {
-      searchInputRef.current?.focus();
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+        setSearchQuery("");
+        setSearchSelectedIndex(0);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (searchOpen) {
+      setSearchSelectedIndex(0);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
     }
-  }, [searchOpen, isOpen]);
+  }, [searchOpen]);
 
   useEffect(() => {
     if (editingId) {
@@ -173,13 +189,13 @@ export function Sidebar({
     ];
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const matchingConversations = normalizedQuery
+  const modalConversations = normalizedQuery
     ? conversations.filter((conv) => conv.title.toLowerCase().includes(normalizedQuery))
     : conversations;
 
-  const pinnedConversations = matchingConversations.filter((c) => !c.is_archived && c.is_pinned);
-  const recentConversations = matchingConversations.filter((c) => !c.is_archived && !c.is_pinned);
-  const archivedConversations = matchingConversations.filter((c) => c.is_archived);
+  const pinnedConversations = conversations.filter((c) => !c.is_archived && c.is_pinned);
+  const recentConversations = conversations.filter((c) => !c.is_archived && !c.is_pinned);
+  const archivedConversations = conversations.filter((c) => c.is_archived);
 
   const userInitials = getInitials(user.full_name || user.email);
 
@@ -322,10 +338,10 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => {
-              setSearchOpen((prev) => !prev);
-              if (searchOpen) setSearchQuery("");
+              setSearchQuery("");
+              setSearchOpen(true);
             }}
-            title="Pesquisar conversas"
+            title="Pesquisar conversas (Ctrl+K)"
             className={cn(
               "p-2 rounded-lg transition-colors",
               searchOpen
@@ -372,29 +388,6 @@ export function Sidebar({
           <SquarePen className="w-4 h-4 text-neutral-300 shrink-0" />
           <span>Novo chat</span>
         </button>
-
-        {searchOpen && (
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-neutral-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Pesquisar conversas..."
-              className="w-full pl-8 pr-7 py-1.5 rounded-lg bg-[#212121] border border-white/[0.08] text-xs text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:border-white/20"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-neutral-500 hover:text-neutral-200"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       {/* Workspace Navigation */}
@@ -532,10 +525,10 @@ export function Sidebar({
       <button
         type="button"
         onClick={() => {
-          onToggleOpen();
+          setSearchQuery("");
           setSearchOpen(true);
         }}
-        title="Pesquisar conversas"
+        title="Pesquisar conversas (Ctrl+K)"
         className="w-9 h-9 rounded-lg flex items-center justify-center text-neutral-400 hover:text-white hover:bg-white/[0.06] transition-colors mb-3"
       >
         <Search className="w-4 h-4" />
@@ -708,6 +701,111 @@ export function Sidebar({
               <span>Eliminar</span>
             </button>
           )}
+        </div>
+      )}
+
+      {/* ChatGPT-style Search Chats Modal */}
+      {searchOpen && (
+        <div
+          className="fixed inset-0 z-[70] flex items-start justify-center pt-[12vh] px-4 bg-black/55 backdrop-blur-[2px]"
+          onClick={() => setSearchOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[600px] rounded-2xl bg-[#2a2a29] border border-white/[0.1] shadow-[0_24px_64px_rgba(0,0,0,0.65)] overflow-hidden animate-chat-step-enter"
+          >
+            {/* Search Input Header */}
+            <div className="px-5 py-4 border-b border-white/[0.08] flex items-center gap-3">
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setSearchSelectedIndex(0);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.preventDefault();
+                    setSearchOpen(false);
+                  } else if (e.key === "ArrowDown" && modalConversations.length > 0) {
+                    e.preventDefault();
+                    setSearchSelectedIndex((prev) => (prev + 1) % modalConversations.length);
+                  } else if (e.key === "ArrowUp" && modalConversations.length > 0) {
+                    e.preventDefault();
+                    setSearchSelectedIndex(
+                      (prev) => (prev - 1 + modalConversations.length) % modalConversations.length,
+                    );
+                  } else if (e.key === "Enter" && modalConversations.length > 0) {
+                    e.preventDefault();
+                    const picked =
+                      modalConversations[searchSelectedIndex] ?? modalConversations[0];
+                    if (picked) {
+                      onSelectSection("chat");
+                      onSelectConversation(picked.id);
+                      setSearchOpen(false);
+                      onCloseMobile();
+                    }
+                  }
+                }}
+                placeholder="Pesquisar..."
+                className="flex-1 bg-transparent text-[15px] text-neutral-100 placeholder:text-neutral-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                aria-label="Fechar pesquisa"
+                className="p-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Results List */}
+            <div className="px-3 py-3 max-h-[58vh] overflow-y-auto">
+              <div className="px-3 pb-2 text-xs font-medium text-neutral-400">
+                {normalizedQuery ? "Resultados" : "Conversas recentes"}
+              </div>
+              {modalConversations.length === 0 ? (
+                <p className="px-3 py-6 text-sm text-neutral-500 text-center">
+                  Nenhuma conversa encontrada.
+                </p>
+              ) : (
+                <div className="space-y-0.5">
+                  {modalConversations.map((conv, idx) => {
+                    const selected = idx === searchSelectedIndex;
+                    return (
+                      <button
+                        key={conv.id}
+                        type="button"
+                        onMouseEnter={() => setSearchSelectedIndex(idx)}
+                        onClick={() => {
+                          onSelectSection("chat");
+                          onSelectConversation(conv.id);
+                          setSearchOpen(false);
+                          onCloseMobile();
+                        }}
+                        className={cn(
+                          "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-left text-[14px] transition-colors",
+                          selected
+                            ? "bg-white/[0.09] text-white"
+                            : "text-neutral-200 hover:bg-white/[0.06]",
+                        )}
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <MessageCircle className="w-4 h-4 text-neutral-400 shrink-0" />
+                          <span className="truncate">{conv.title}</span>
+                        </div>
+                        {conv.is_pinned && (
+                          <Pin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </>

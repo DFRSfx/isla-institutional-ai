@@ -399,7 +399,8 @@ class AgentOrchestrator:
 
         role_context = (
             f"Contexto de sessão (aplicado pelo backend): perfil={ctx.user.role}, "
-            f"ano_referencia={ref_year}, "
+            f"ano_atual={ref_year} (usar APENAS se o utilizador pedir um período relativo; "
+            f"se não mencionar ano/período, deixar year_from=null e year_to=null), "
             f"tem_docente_associado={ctx.user.researcher_id is not None}"
         )
         if ctx.user.researcher_id is not None:
@@ -862,7 +863,8 @@ class AgentOrchestrator:
             ctx = ToolContext(db=db, user=user, ip_address=ip_address)
             role_context = (
                 f"Contexto de sessão (aplicado pelo backend): perfil={ctx.user.role}, "
-                f"ano_referencia={ref_year}, "
+                f"ano_atual={ref_year} (usar APENAS se o utilizador pedir um período relativo; "
+                f"se não mencionar ano/período, deixar year_from=null e year_to=null), "
                 f"tem_docente_associado={ctx.user.researcher_id is not None}"
             )
             if ctx.user.researcher_id is not None:

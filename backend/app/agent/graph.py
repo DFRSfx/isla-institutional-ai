@@ -305,8 +305,11 @@ def build_execution_plan(
     provenance_markers = (
         "de onde vem",
         "de onde vieram",
+        "de onde",
         "origem",
         "como calcul",
+        "como obtem",
+        "assume",
         "porque",
         "por que",
         "explica",
@@ -559,20 +562,74 @@ class AgentOrchestrator:
                     break
             if not prev_sources:
                 prev_sources = get_data_sources_status(ctx)["sources"]
+
+            # Se houver âmbito anterior (ex.: docente específico ou escola), inclui as publicações
+            # mais citadas (respeitando RBAC) para demonstrar exatamente de onde vem o total.
+            top_cited_breakdown: list[dict[str, Any]] = []
+            if previous_scope:
+                try:
+                    res_uuid = (
+                        UUID(str(previous_scope["researcher_id"]))
+                        if previous_scope.get("researcher_id")
+                        else None
+                    )
+                    scoped_data = get_scientific_production_report_data(
+                        ctx,
+                        school_code=previous_scope.get("school_code"),
+                        year_from=previous_scope.get("year_from"),
+                        year_to=previous_scope.get("year_to"),
+                        researcher_id=res_uuid,
+                        reference_year=reference_year,
+                    )
+                    if not scoped_data.get("access_denied"):
+                        cited_rows = [
+                            row
+                            for row in scoped_data.get("publications", [])
+                            if (row.get("citations_count") or 0) > 0
+                        ]
+                        cited_rows.sort(
+                            key=lambda r: int(r.get("citations_count") or 0),
+                            reverse=True,
+                        )
+                        top_cited_breakdown = [
+                            {
+                                "title": r.get("title"),
+                                "year": r.get("year"),
+                                "citations": r.get("citations_count"),
+                                "venue": r.get("venue_name") or r.get("journal_name") or r.get("conference_name"),
+                                "scopus": r.get("is_indexed_scopus"),
+                                "wos": r.get("is_indexed_wos"),
+                            }
+                            for r in cited_rows[:8]
+                        ]
+                except (ValueError, TypeError):
+                    top_cited_breakdown = []
+
             return (
                 {
+                    "instruction": (
+                        "Responde de forma direta e concisa à dúvida sobre a origem dos dados, "
+                        "sem repetir toda a tabela de métricas anterior. Se `top_cited_publications` "
+                        "estiver preenchido, mostra as publicações que contribuem para o total de citações."
+                    ),
                     "previous_scope": previous_scope,
                     "sources": prev_sources,
+                    "top_cited_publications": top_cited_breakdown,
                     "field_provenance": {
+                        "citations": (
+                            "O Portal Científico do ISLA agrega e deduplica registos bibliográficos "
+                            "(com enriquecimento via Ciência Vitae, Scopus, Web of Science e OpenAlex) "
+                            "e expõe o campo `Numero de Citações` na API `/api/powerbi/publications`. "
+                            "O nosso agente calcula o total somando `citations_count` nas publicações do âmbito."
+                        ),
                         "publications": "Contagem de registos distintos em `publications` (Portal Científico ISLA) associados ao âmbito/docente.",
-                        "citations": "Soma do campo `Numero de Citações` (`citations_count`) das publicações do âmbito/docente na API do Portal Científico.",
                         "scopus_wos": "Contagem de publicações com `Indexada Scopus` / `Indexada WoS` verdadeiros na API do Portal Científico.",
-                        "quartis": "Contagem do campo `Quartil` (`Q1`–`Q4`) na API do Portal Científico; publicações sem quartil preenchido são contadas à parte.",
+                        "quartis": "Contagem do campo `Quartil` (`Q1`–`Q4`) na API do Portal Científico; publicações sem quartil são contadas à parte.",
                         "open_access": "Contagem de publicações com `Open Access` verdadeiro na API do Portal Científico.",
                         "researcher_identity": "Cruzamento determinístico entre `Ciência ID`/`Email` do Portal Científico e o Excel de Docentes da Intranet.",
                     },
                 },
-                ["Router rápido -> explicar proveniência e cálculo dos indicadores anteriores"],
+                ["Router rápido -> detalhar origem e publicações contributivas dos indicadores"],
                 [{"tool": "provenance_explain", "scope": previous_scope}],
                 prev_sources,
                 None,

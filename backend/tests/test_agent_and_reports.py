@@ -388,6 +388,11 @@ def test_agent_resolves_unique_name_and_requires_confirmation_for_ambiguous_name
             previous_scope={"researcher_id": "27eaa652-36df-4434-aa49-1041af50e07f"},
         )
         assert followup_plan.intent == "provenance_followup"
+        followup_plan2 = build_execution_plan(
+            "Sim mas de onde o portal cientifico assume que o valor de citações é 23?",
+            previous_scope={"researcher_id": "27eaa652-36df-4434-aa49-1041af50e07f"},
+        )
+        assert followup_plan2.intent == "provenance_followup"
         assert id_body["report_bundle"] is not None
 
 

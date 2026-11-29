@@ -312,10 +312,8 @@ export function Sidebar({
           }}
           className="flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-white/[0.06] transition-colors"
         >
-          <div className="h-7 px-2 rounded-lg bg-white flex items-center justify-center shrink-0">
-            <img src="/isla-gaia.svg" alt="ISLA Gaia" className="h-5 w-auto" />
-          </div>
-          <span className="text-[12px] font-mono font-semibold text-neutral-300 tracking-tight">
+          <img src="/isla-gaia-mono.svg" alt="ISLA Gaia" className="h-6 w-auto" />
+          <span className="text-[11px] font-mono font-semibold text-neutral-400 tracking-tight px-1.5 py-0.5 rounded bg-white/[0.06]">
             AI
           </span>
         </button>

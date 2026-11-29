@@ -36,10 +36,8 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
     <div className="min-h-screen bg-neutral-950 flex items-center justify-center px-4">
       <div className="w-full max-w-md space-y-8">
         <div className="space-y-3 text-center">
-          <div className="flex justify-center">
-            <div className="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-white shadow-md">
-              <img src="/isla-gaia.svg" alt="ISLA Gaia" className="h-10 w-auto" />
-            </div>
+          <div className="flex justify-center pb-1">
+            <img src="/isla-gaia-mono.svg" alt="ISLA Gaia" className="h-12 w-auto" />
           </div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-neutral-800 bg-neutral-900 text-[11px] font-mono uppercase tracking-wider text-neutral-400">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />

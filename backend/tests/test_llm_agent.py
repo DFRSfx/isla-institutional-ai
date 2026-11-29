@@ -655,3 +655,18 @@ def test_find_researcher_matches_non_contiguous_first_and_last_name(
     res = find_researcher(ToolContext(db=db_session, user=direction), "Jorge Duque")
     assert len(res["matches"]) == 1
     assert res["matches"][0]["name"] == "Jorge Manuel Pereira Duque"
+
+
+def test_report_tool_treats_isla_school_code_as_institutional_scope(
+    db_session: Session,
+) -> None:
+    _seed_data(db_session)
+    direction = make_user(db_session, email="dir.isla@islagaia.pt", role=UserRole.DIRECTION)
+    out = execute_registered_tool(
+        name="get_scientific_production_report_data",
+        arguments={"school_code": "ISLA"},
+        ctx=ToolContext(db=db_session, user=direction),
+        report_generator=ReportGeneratorService(),
+    )
+    assert out.analytics_summary is not None
+    assert out.analytics_summary["kpis"]["publications"] == 2

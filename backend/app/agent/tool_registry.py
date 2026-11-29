@@ -204,7 +204,10 @@ def execute_registered_tool(
         )
 
     if name == "get_scientific_production_report_data":
-        school_code = arguments.get("school_code")
+        raw_school = arguments.get("school_code")
+        school_code: str | None = str(raw_school).strip().upper() if raw_school else None
+        if school_code in {"", "ISLA", "ALL", "TODAS", "INSTITUCIONAL", "GLOBAL", "NONE", "NULL"}:
+            school_code = None
         year_from = arguments.get("year_from")
         year_to = arguments.get("year_to")
         raw_res_id = arguments.get("researcher_id")

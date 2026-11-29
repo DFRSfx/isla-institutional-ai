@@ -477,27 +477,39 @@ class AgentOrchestrator:
             raise LLMClientError("LLM não produziu resposta final dentro do limite de passos.")
 
         # Guardrail anti-alucinação: se o pedido tem âmbito analítico concreto OU pede
-        # números/métricas e o LLM respondeu com números sem invocar nenhuma ferramenta
-        # (ex.: reciclou números da mensagem anterior ou inventou "0 publicações"),
-        # recusa a resposta não fundamentada e ativa o fallback determinístico em SQL.
+        # números/métricas novas e o LLM respondeu com números sem invocar nenhuma ferramenta
+        # (ex.: inventou "0 publicações"), recusa a resposta não fundamentada e ativa o fallback SQL.
+        # Exceção: perguntas de seguimento explicativas sobre uma resposta anterior já fundamentada.
         if len(tool_calls_meta) == 0:
             det_plan = build_execution_plan(
                 user_message,
                 previous_scope=_extract_last_scope(prev_messages),
                 reference_year=reference_year,
             )
-            norm_u = normalize_text(user_message)
-            asks_metrics = any(
-                kw in norm_u
-                for kw in ("quantas", "quantos", "total", "publicac", "citac", "scopus", "wos", "quartil", "q1")
-            )
-            answer_has_numbers = bool(re.search(r"\b\d+\b", final_answer))
-            if (det_plan.intent != "clarify" and "?" not in final_answer) or (
-                asks_metrics and answer_has_numbers
-            ):
-                raise LLMClientError(
-                    "LLM respondeu a pedido analítico sem invocar ferramentas estruturadas."
+            is_explanatory_followup = bool(prev_messages) and det_plan.intent == "provenance_followup"
+            if not is_explanatory_followup:
+                norm_u = normalize_text(user_message)
+                asks_metrics = any(
+                    kw in norm_u
+                    for kw in (
+                        "quantas",
+                        "quantos",
+                        "total",
+                        "publicac",
+                        "citac",
+                        "scopus",
+                        "wos",
+                        "quartil",
+                        "q1",
+                    )
                 )
+                answer_has_numbers = bool(re.search(r"\b\d+\b", final_answer))
+                if (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in final_answer) or (
+                    asks_metrics and answer_has_numbers
+                ):
+                    raise LLMClientError(
+                        "LLM respondeu a pedido analítico sem invocar ferramentas estruturadas."
+                    )
 
         if sources and "Fontes utilizadas" not in final_answer:
             final_answer = final_answer + _format_sources_footer(sources)
@@ -820,8 +832,11 @@ class AgentOrchestrator:
                 )
             )
 
-        # Caminho rápido: router determinístico + streaming direto do LLM (1 única chamada LLM!)
+        # Caminho natural LLM-first: o próprio LLM pensa, decide quais ferramentas SQL/RAG
+        # chamar (se necessário) e faz streaming em tempo real da resposta final.
         if self.llm_client.is_ready:
+            settings = get_settings()
+            ref_year = reference_year or datetime.now(UTC).year
             prev_messages = (
                 list(
                     db.scalars(
@@ -834,28 +849,129 @@ class AgentOrchestrator:
                 else []
             )
             ctx = ToolContext(db=db, user=user, ip_address=ip_address)
-            yield {
-                "event": "stage",
-                "data": {
-                    "stage": "query",
-                    "label": "A consultar Portal Científico e base de investigadores...",
-                },
-            }
-            fast = self._try_fast_route(
-                ctx=ctx,
-                prev_messages=prev_messages,
-                user_message=message_text,
-                reference_year=reference_year,
+            role_context = (
+                f"Contexto de sessão (aplicado pelo backend): perfil={ctx.user.role}, "
+                f"ano_referencia={ref_year}, "
+                f"tem_docente_associado={ctx.user.researcher_id is not None}"
             )
-            if fast is not None:
-                (
-                    llm_payload,
-                    plan_steps,
-                    tool_calls_meta,
-                    sources,
-                    report_bundle,
-                    analytics_summary,
-                ) = fast
+            if ctx.user.researcher_id is not None:
+                role_context += f", own_researcher_id={ctx.user.researcher_id}"
+
+            llm_messages: list[dict[str, Any]] = [
+                {"role": "system", "content": f"{SYSTEM_PROMPT}\n\n{role_context}"}
+            ]
+            for old in prev_messages[-8:]:
+                if old.role in {"user", "assistant"}:
+                    llm_messages.append({"role": old.role, "content": old.content})
+            llm_messages.append({"role": "user", "content": message_text})
+
+            plan_steps: list[str] = []
+            tool_calls_meta: list[dict[str, Any]] = []
+            sources: list[dict[str, Any]] = []
+            report_bundle: dict[str, Any] | None = None
+            analytics_summary: dict[str, Any] | None = None
+            direct_answer: str | None = None
+            llm_failed = False
+
+            max_steps = max(1, min(settings.llm_max_tool_steps, 8))
+            try:
+                for step_idx in range(max_steps):
+                    response = self.llm_client.chat_completion(
+                        messages=llm_messages,
+                        tools=OPENAI_TOOL_SCHEMAS,
+                    )
+                    if not response.tool_calls:
+                        direct_answer = (response.content or "").strip()
+                        break
+
+                    llm_messages.append(
+                        {
+                            "role": "assistant",
+                            "content": response.content or "",
+                            "tool_calls": [
+                                {
+                                    "id": tc.id,
+                                    "type": "function",
+                                    "function": {
+                                        "name": tc.name,
+                                        "arguments": json.dumps(tc.arguments, ensure_ascii=False),
+                                    },
+                                }
+                                for tc in response.tool_calls
+                            ],
+                        }
+                    )
+
+                    for tc in response.tool_calls:
+                        tool_label = {
+                            "find_researcher": "A pesquisar investigador (RBAC)...",
+                            "get_scientific_production_report_data": "A calcular indicadores em SQL...",
+                            "search_publications_semantic": "A pesquisar por tema no índice RAG...",
+                            "get_data_sources_status": "A verificar estado das fontes...",
+                        }.get(tc.name, f"A executar {tc.name}...")
+                        yield {
+                            "event": "stage",
+                            "data": {"stage": f"tool_{step_idx}", "label": tool_label},
+                        }
+                        plan_steps.append(tool_label)
+                        execution = execute_registered_tool(
+                            name=tc.name,
+                            arguments=tc.arguments,
+                            ctx=ctx,
+                            report_generator=self.report_generator,
+                            reports_dir=self.reports_dir,
+                            reference_year=reference_year,
+                        )
+                        tool_calls_meta.append(execution.audit_meta)
+                        if execution.sources:
+                            sources = execution.sources
+                        if execution.analytics_summary is not None:
+                            analytics_summary = execution.analytics_summary
+                        if execution.report_bundle is not None:
+                            report_bundle = execution.report_bundle
+
+                        llm_messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc.id,
+                                "name": tc.name,
+                                "content": json.dumps(execution.llm_payload, ensure_ascii=False),
+                            }
+                        )
+
+                # Guardrail anti-alucinação apenas quando o LLM ignorou ferramentas num pedido novo de métricas
+                if len(tool_calls_meta) == 0:
+                    if not direct_answer:
+                        raise LLMClientError("LLM não produziu resposta.")
+                    det_plan = build_execution_plan(
+                        message_text,
+                        previous_scope=_extract_last_scope(prev_messages),
+                        reference_year=reference_year,
+                    )
+                    is_explanatory_followup = bool(prev_messages) and det_plan.intent == "provenance_followup"
+                    if not is_explanatory_followup:
+                        norm_u = normalize_text(message_text)
+                        asks_metrics = any(
+                            kw in norm_u
+                            for kw in (
+                                "quantas",
+                                "quantos",
+                                "total",
+                                "publicac",
+                                "citac",
+                                "scopus",
+                                "wos",
+                                "quartil",
+                                "q1",
+                            )
+                        )
+                        answer_has_numbers = bool(re.search(r"\b\d+\b", direct_answer))
+                        if (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer) or (
+                            asks_metrics and answer_has_numbers
+                        ):
+                            raise LLMClientError(
+                                "LLM respondeu a pedido analítico sem invocar ferramentas estruturadas."
+                            )
 
                 if conversation is None:
                     conversation = Conversation(
@@ -872,90 +988,45 @@ class AgentOrchestrator:
                     "event": "meta",
                     "data": {
                         "conversation_id": str(conversation.id),
-                        "plan": plan_steps,
+                        "plan": plan_steps or ["Raciocínio conversacional direto (sem ferramentas)"],
                         "tool_calls": tool_calls_meta,
                         "sources": sources,
                         "report_bundle": report_bundle,
                         "analytics_summary": analytics_summary,
                     },
                 }
-                yield {
-                    "event": "stage",
-                    "data": {
-                        "stage": "generate",
-                        "label": f"A redigir resposta com {self.llm_client.settings.llm_model or 'modelo local'}...",
-                    },
-                }
 
-                ref_year = reference_year or datetime.now(UTC).year
-                role_context = (
-                    f"Contexto de sessão (aplicado pelo backend): perfil={ctx.user.role}, "
-                    f"ano_referencia={ref_year}"
-                )
-                stream_messages: list[dict[str, Any]] = [
-                    {"role": "system", "content": f"{SYSTEM_PROMPT}\n\n{role_context}"}
-                ]
-                for old in prev_messages[-6:]:
-                    if old.role in {"user", "assistant"}:
-                        stream_messages.append({"role": old.role, "content": old.content})
-                stream_messages.append(
-                    {
-                        "role": "user",
-                        "content": (
-                            f"Pergunta do utilizador: {message_text}\n\n"
-                            "Dados verificados em SQL pelo backend (usa EXCLUSIVAMENTE estes números):\n"
-                            f"{json.dumps(llm_payload, ensure_ascii=False)}"
-                        ),
-                    }
-                )
-
-                chunks: list[str] = []
+                # Se já temos resposta direta (ex.: 1 turno sem tools, ou após último tool call),
+                # emite-a em chunks; caso o loop tenha atingido max_steps com tools, faz streaming final.
                 thought_chunks: list[str] = []
-                stream_failed = False
-                try:
-                    for kind, token in self.llm_client.stream_chat_completion(messages=stream_messages):
+                if direct_answer:
+                    final_answer = direct_answer
+                    for i in range(0, len(final_answer), 24):
+                        yield {"event": "delta", "data": {"text": final_answer[i : i + 24]}}
+                else:
+                    yield {
+                        "event": "stage",
+                        "data": {
+                            "stage": "generate",
+                            "label": f"A redigir resposta com {self.llm_client.settings.llm_model or 'modelo local'}...",
+                        },
+                    }
+                    chunks: list[str] = []
+                    for kind, token in self.llm_client.stream_chat_completion(messages=llm_messages):
                         if kind == "thought":
                             thought_chunks.append(token)
                             yield {"event": "thought", "data": {"text": token}}
                         else:
                             chunks.append(token)
                             yield {"event": "delta", "data": {"text": token}}
-                except LLMClientError as exc:
-                    stream_failed = True
-                    record_audit_log(
-                        db,
-                        action="agent.llm.stream_fallback",
-                        resource_type="conversation",
-                        resource_id=str(conversation.id),
-                        user_id=user.id,
-                        user_role=user.role,
-                        status="error",
-                        details={"error": str(exc)},
-                        ip_address=ip_address,
-                    )
-
-                final_answer = "".join(chunks).strip()
-                if stream_failed or not final_answer:
-                    # Fallback seguro com os dados já calculados em SQL
-                    kpis = (analytics_summary or {}).get("kpis")
-                    if kpis:
-                        final_answer = (
-                            f"### Resumo de Produção Científica\n"
-                            f"- **Publicações**: {kpis['publications']}\n"
-                            f"- **Indexadas Scopus / WoS**: {kpis['scopus']} / {kpis['wos']} "
-                            f"({kpis['indexed_pct']}%)\n"
-                            f"- **Quartil Q1**: {kpis['q1']} | **Citações**: {kpis['citations']} "
-                            f"| **Open Access**: {kpis['open_access_pct']}%"
-                        )
-                    else:
-                        final_answer = "Consulta concluída com base nas fontes sincronizadas."
-                    yield {"event": "delta", "data": {"text": final_answer}}
+                    final_answer = "".join(chunks).strip()
 
                 if sources and "Fontes utilizadas" not in final_answer:
                     footer = _format_sources_footer(sources)
                     final_answer += footer
                     yield {"event": "delta", "data": {"text": footer}}
 
+                needs_clarification = len(tool_calls_meta) == 0 and "?" in final_answer
                 assistant_msg = Message(
                     conversation_id=conversation.id,
                     role="assistant",
@@ -974,7 +1045,8 @@ class AgentOrchestrator:
                     user_role=user.role,
                     status="success",
                     details={
-                        "mode": "fast_router_stream",
+                        "mode": "llm_natural_stream",
+                        "needs_clarification": needs_clarification,
                         "report_generated": report_bundle is not None,
                         "tools_used": [tc.get("tool") for tc in tool_calls_meta],
                     },
@@ -989,12 +1061,29 @@ class AgentOrchestrator:
                         "conversation_id": str(conversation.id),
                         "message_id": str(assistant_msg.id),
                         "answer": final_answer,
-                        "needs_clarification": False,
+                        "needs_clarification": needs_clarification,
                         "elapsed_seconds": round(time.perf_counter() - started_at, 1),
                         "thinking_text": "".join(thought_chunks).strip() or None,
                     },
                 }
                 return
+            except LLMClientError as exc:
+                llm_failed = True
+                db.rollback()
+                if conversation is not None:
+                    record_audit_log(
+                        db,
+                        action="agent.llm.stream_fallback",
+                        resource_type="conversation",
+                        resource_id=str(conversation.id),
+                        user_id=user.id,
+                        user_role=user.role,
+                        status="error",
+                        details={"error": str(exc)},
+                        ip_address=ip_address,
+                    )
+                    db.commit()
+            _ = llm_failed
 
         # Caminho completo (tool calling multi-passo, confirmações ou modo determinístico)
         yield {

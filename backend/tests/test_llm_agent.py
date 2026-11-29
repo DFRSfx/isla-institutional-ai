@@ -424,3 +424,60 @@ def test_chat_stream_emits_stage_meta_delta_and_done(
     assert done_data["conversation_id"]
     assert done_data["message_id"]
     assert "EST" in done_data["answer"]
+
+
+def test_stream_allows_natural_llm_followup_explanation_without_hardcoded_clarify(
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    _seed_data(db_session)
+    direction = make_user(db_session, email="direcao.natural@islagaia.pt", role=UserRole.DIRECTION)
+
+    # 1. Primeiro turno: cria contexto da conversa com um scope anterior
+    offline = OpenAICompatibleLLMClient(Settings(_env_file=None, llm_provider="deterministic"))
+    first = AgentOrchestrator(reports_dir=tmp_path, llm_client=offline).handle_message(
+        db_session,
+        user=direction,
+        message_text="Gera um relatório sobre o docente CCCC-2222-DDDD",
+        reference_year=2026,
+    )
+
+    # 2. Segundo turno (seguimento livre): LLM explica a origem das citações sem chamar ferramenta
+    natural_client = OpenAICompatibleLLMClient(
+        settings=Settings(
+            _env_file=None,
+            llm_provider="openai_compatible",
+            llm_base_url="http://localhost:11434/v1",
+            llm_model="qwen2.5:7b",
+        ),
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _req: httpx.Response(
+                    200,
+                    json={
+                        "choices": [
+                            {
+                                "finish_reason": "stop",
+                                "message": {
+                                    "role": "assistant",
+                                    "content": "As 14 citações resultam da soma do campo Numero de Citações no Portal Científico.",
+                                },
+                            }
+                        ]
+                    },
+                )
+            )
+        ),
+    )
+    events = list(
+        AgentOrchestrator(reports_dir=tmp_path, llm_client=natural_client).handle_message_stream(
+            db_session,
+            user=direction,
+            message_text="Sim mas de onde o portal cientifico assume que o valor de citações é 14?",
+            conversation_id=first.conversation_id,
+            reference_year=2026,
+        )
+    )
+    done = events[-1]["data"]
+    assert "Numero de Citações" in done["answer"]
+    assert "Para garantir resultados rigorosos" not in done["answer"]

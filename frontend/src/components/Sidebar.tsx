@@ -326,12 +326,9 @@ export function Sidebar({
             onNewConversation();
             if (isMobile) onCloseMobile();
           }}
-          className="flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-white/[0.06] transition-colors"
+          className="flex items-center px-1.5 py-1 rounded-lg hover:bg-white/[0.06] transition-colors"
         >
-          <img src="/isla-gaia-mono.svg" alt="ISLA Gaia" className="h-6 w-auto" />
-          <span className="text-[11px] font-mono font-semibold text-neutral-400 tracking-tight px-1.5 py-0.5 rounded bg-white/[0.06]">
-            AI
-          </span>
+          <img src="/isla-gaia-mono.svg" alt="ISLA Gaia" className="h-8 w-auto" />
         </button>
 
         <div className="flex items-center gap-0.5">

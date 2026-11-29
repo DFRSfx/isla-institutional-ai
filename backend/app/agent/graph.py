@@ -20,7 +20,7 @@ from app.agent.tools import (
     get_data_sources_status,
     get_scientific_production_report_data,
 )
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.models.conversation import Conversation, Message
 from app.models.user import User
 from app.services.audit import record_audit_log
@@ -91,11 +91,13 @@ def _extract_timeframe(
     if since_match:
         return int(since_match.group(1)), reference_year, compare_years
 
-    # 5. Ano único mencionado (fora de uma comparação)
+    # 5. Ano único ou par de anos mencionados ("2025 e 2026")
     if not compare_years:
-        years = [int(y) for y in YEAR_PATTERN.findall(norm_text)]
+        years = sorted({int(y) for y in YEAR_PATTERN.findall(norm_text)})
         if len(years) == 1:
             return years[0], years[0], None
+        if len(years) == 2:
+            return years[0], years[1], None
 
     return None, None, compare_years
 
@@ -169,7 +171,7 @@ def _clean_extracted_name(raw_candidate: str) -> str | None:
 
 def _extract_researcher_name_hint(raw_text: str) -> str | None:
     patterns = [
-        r"(?:docente|investigador(?:a)?|professor(?:a)?|prof\.?|doutor(?:a)?|dr\.?)\s+([A-Za-zÀ-ú]{2,}(?:\s+(?:da|de|do|dos|das|e|[A-Za-zÀ-ú]{2,})){0,4})",
+        r"(?:docente|investigador(?:a)?|profess?o+u?r(?:a)?|prof\.?|doutor(?:a)?|dr\.?)\s+([A-Za-zÀ-ú]{2,}(?:\s+(?:da|de|do|dos|das|e|[A-Za-zÀ-ú]{2,})){0,4})",
         r"(?:publica[çc][õo]es\s+d[eo]a?\s+)([A-Za-zÀ-ú]{2,}(?:\s+(?:da|de|do|dos|das|e|[A-Za-zÀ-ú]{2,})){0,4})",
     ]
     for pat in patterns:
@@ -476,11 +478,15 @@ class AgentOrchestrator:
         if not final_answer:
             raise LLMClientError("LLM não produziu resposta final dentro do limite de passos.")
 
-        # Guardrail anti-alucinação: se o pedido tem âmbito analítico concreto OU pede
-        # números/métricas novas e o LLM respondeu com números sem invocar nenhuma ferramenta
-        # (ex.: inventou "0 publicações"), recusa a resposta não fundamentada e ativa o fallback SQL.
-        # Exceção: perguntas de seguimento explicativas sobre uma resposta anterior já fundamentada.
-        if len(tool_calls_meta) == 0:
+        # Guardrail anti-alucinação:
+        # 1) Se o pedido tem âmbito analítico concreto OU pede números/métricas novas e o LLM
+        #    respondeu com números sem invocar ferramentas, ou
+        # 2) Se chamou apenas `find_researcher` sem chamar `get_scientific_production_report_data`
+        #    e mesmo assim afirmou métricas numéricas.
+        called_only_lookup = bool(tool_calls_meta) and analytics_summary is None and all(
+            tc.get("tool") == "find_researcher" for tc in tool_calls_meta
+        )
+        if len(tool_calls_meta) == 0 or called_only_lookup:
             det_plan = build_execution_plan(
                 user_message,
                 previous_scope=_extract_last_scope(prev_messages),
@@ -504,8 +510,13 @@ class AgentOrchestrator:
                     )
                 )
                 answer_has_numbers = bool(re.search(r"\b\d+\b", final_answer))
-                if (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in final_answer) or (
-                    asks_metrics and answer_has_numbers
+                if called_only_lookup and asks_metrics and answer_has_numbers:
+                    raise LLMClientError(
+                        "LLM afirmou métricas sem chamar `get_scientific_production_report_data`."
+                    )
+                if len(tool_calls_meta) == 0 and (
+                    (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in final_answer)
+                    or (asks_metrics and answer_has_numbers)
                 ):
                     raise LLMClientError(
                         "LLM respondeu a pedido analítico sem invocar ferramentas estruturadas."
@@ -1096,12 +1107,16 @@ class AgentOrchestrator:
                     db.commit()
             _ = llm_failed
 
-        # Caminho completo (tool calling multi-passo, confirmações ou modo determinístico)
+        # Caminho determinístico seguro (quando LLM está desligado ou acionado pelo guardrail)
         yield {
             "event": "stage",
-            "data": {"stage": "generate", "label": f"A processar \"{short_q}\""},
+            "data": {"stage": "generate", "label": "A calcular resposta determinística em SQL..."},
         }
-        result = self.handle_message(
+        deterministic_orch = AgentOrchestrator(
+            reports_dir=self.reports_dir,
+            llm_client=OpenAICompatibleLLMClient(Settings(_env_file=None, llm_provider="deterministic")),
+        )
+        result = deterministic_orch.handle_message(
             db,
             user=user,
             message_text=message_text,

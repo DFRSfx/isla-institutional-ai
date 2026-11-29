@@ -74,9 +74,9 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "researcher_id": {
                         "type": ["string", "null"],
                         "description": (
-                            "Identificador exato do docente: Ciência Vitae ID (ex.: C21A-91DC-B90B), "
-                            "email institucional (ex.: nome@islagaia.pt) ou UUID interno "
-                            "(apenas após correspondência exata, confirmação do utilizador ou próprio utilizador)."
+                            "Identificador do docente: nome (ex.: 'Firmino' ou 'Firmino Oliveira da Silva'), "
+                            "Ciência Vitae ID (ex.: C21A-91DC-B90B), email institucional ou UUID interno. "
+                            "Pode passar o nome diretamente para obter os KPIs e publicações do docente."
                         ),
                     },
                     "compare_year_a": {
@@ -343,6 +343,21 @@ def execute_registered_tool(
             for k, v in dq.items()
             if (isinstance(v, int) and v > 0) or (k == "notes" and v)
         }
+        compact_top_cited: list[dict[str, Any]] = []
+        if researcher_uuid is not None:
+            cited_pubs = [
+                p for p in data.get("publications", []) if int(p.get("citations_count") or 0) > 0
+            ]
+            cited_pubs.sort(key=lambda p: int(p.get("citations_count") or 0), reverse=True)
+            compact_top_cited = [
+                {
+                    "title": p.get("title"),
+                    "year": p.get("year"),
+                    "citations": p.get("citations_count"),
+                    "venue": p.get("venue_name") or p.get("journal_name") or p.get("conference_name"),
+                }
+                for p in cited_pubs[:5]
+            ]
         minimized_llm_payload = {
             "scope": data["scope"],
             "reproducibility_id": data["reproducibility_id"],
@@ -352,6 +367,7 @@ def execute_registered_tool(
             "quartile_distribution": data["quartile_distribution"],
             "top_researchers": compact_top_researchers,
             "top_students": compact_top_students,
+            "top_cited_publications": compact_top_cited,
             "year_comparison": data["year_comparison"],
             "data_quality": compact_quality,
             "sources": compact_sources,

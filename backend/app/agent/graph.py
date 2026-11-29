@@ -952,12 +952,18 @@ class AgentOrchestrator:
 
                 # Guardrail anti-alucinação:
                 # 1) Se o LLM ignorou ferramentas num pedido novo de métricas, ou
-                # 2) Se chamou apenas `find_researcher` (sem `get_scientific_production_report_data` / RAG)
-                #    e mesmo assim afirmou um número de publicações/citações não calculado em SQL.
-                called_only_lookup = bool(tool_calls_meta) and analytics_summary is None and all(
-                    tc.get("tool") == "find_researcher" for tc in tool_calls_meta
+                # 2) Se chamou apenas `find_researcher` ou `get_scientific_production_report_data`
+                #    com erro/confirmação pendente (`analytics_summary is None` e sem RAG)
+                #    e mesmo assim afirmou métricas numéricas ou escolheu arbitrariamente 1 candidato.
+                has_rag = any(
+                    tc.get("tool") == "search_publications_semantic" for tc in tool_calls_meta
                 )
-                if len(tool_calls_meta) == 0 or called_only_lookup:
+                unconfirmed_or_lookup_only = (
+                    bool(tool_calls_meta)
+                    and analytics_summary is None
+                    and not has_rag
+                )
+                if len(tool_calls_meta) == 0 or unconfirmed_or_lookup_only:
                     if not direct_answer:
                         raise LLMClientError("LLM não produziu resposta.")
                     det_plan = build_execution_plan(
@@ -983,9 +989,17 @@ class AgentOrchestrator:
                             )
                         )
                         answer_has_numbers = bool(re.search(r"\b\d+\b", direct_answer))
-                        if called_only_lookup and asks_metrics and answer_has_numbers:
+                        had_unconfirmed_error = any(
+                            tc.get("error") == "unconfirmed_researcher_identifier"
+                            for tc in tool_calls_meta
+                        )
+                        if had_unconfirmed_error and (answer_has_numbers or "?" not in direct_answer):
                             raise LLMClientError(
-                                "LLM afirmou métricas sem chamar `get_scientific_production_report_data`."
+                                "LLM não pediu confirmação perante múltiplas hipóteses de docente."
+                            )
+                        if unconfirmed_or_lookup_only and asks_metrics and answer_has_numbers:
+                            raise LLMClientError(
+                                "LLM afirmou métricas sem resultado SQL válido."
                             )
                         if len(tool_calls_meta) == 0 and (
                             (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer)

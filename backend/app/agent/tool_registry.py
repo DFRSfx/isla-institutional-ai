@@ -65,11 +65,11 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                     "year_from": {
                         "type": ["integer", "null"],
-                        "description": "Ano inicial do intervalo (inclusivo).",
+                        "description": "Ano inicial do intervalo (inclusivo). Deixar null se o utilizador não pediu período específico.",
                     },
                     "year_to": {
                         "type": ["integer", "null"],
-                        "description": "Ano final do intervalo (inclusivo).",
+                        "description": "Ano final do intervalo (inclusivo). Deixar null se o utilizador não pediu período específico.",
                     },
                     "researcher_id": {
                         "type": ["string", "null"],

@@ -526,6 +526,12 @@ class AgentOrchestrator:
         if sources and "Fontes utilizadas" not in final_answer:
             final_answer = final_answer + _format_sources_footer(sources)
 
+        if any(tc.get("access_denied") for tc in tool_calls_meta):
+            final_answer = (
+                "Não tem autorização para consultar dados internos ou contactos de outros docentes."
+                + (_format_sources_footer(sources) if sources else "")
+            )
+
         needs_clarification = len(tool_calls_meta) == 0 and "?" in final_answer
         return (
             final_answer,
@@ -1037,7 +1043,12 @@ class AgentOrchestrator:
                 # Se já temos resposta direta (ex.: 1 turno sem tools, ou após último tool call),
                 # emite-a em chunks; caso o loop tenha atingido max_steps com tools, faz streaming final.
                 thought_chunks: list[str] = []
-                if direct_answer:
+                any_access_denied = any(tc.get("access_denied") for tc in tool_calls_meta)
+                if any_access_denied:
+                    final_answer = "Não tem autorização para consultar dados internos ou contactos de outros docentes."
+                    for i in range(0, len(final_answer), 24):
+                        yield {"event": "delta", "data": {"text": final_answer[i : i + 24]}}
+                elif direct_answer:
                     final_answer = direct_answer
                     for i in range(0, len(final_answer), 24):
                         yield {"event": "delta", "data": {"text": final_answer[i : i + 24]}}
@@ -1063,6 +1074,14 @@ class AgentOrchestrator:
                     footer = _format_sources_footer(sources)
                     final_answer += footer
                     yield {"event": "delta", "data": {"text": footer}}
+
+                # Guardrail RBAC: se alguma ferramenta devolveu access_denied=True,
+                # nunca permitir que o LLM especule emails ou dados de terceiros.
+                if any(tc.get("access_denied") for tc in tool_calls_meta):
+                    final_answer = (
+                        "Não tem autorização para consultar dados internos ou contactos de outros docentes."
+                        + (_format_sources_footer(sources) if sources else "")
+                    )
 
                 needs_clarification = len(tool_calls_meta) == 0 and "?" in final_answer
                 assistant_msg = Message(

@@ -556,3 +556,77 @@ def test_stream_blocks_hallucinated_count_after_find_researcher_only(
     meta = next(e["data"] for e in events if e["event"] == "meta")
     assert meta["analytics_summary"]["kpis"]["publications"] == 1
     assert "6 publicações" not in events[-1]["data"]["answer"]
+
+
+def test_stream_blocks_speculated_email_when_rbac_denied(
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    _seed_data(db_session)
+    student = make_user(db_session, email="aluno.rbac@islagaia.pt", role=UserRole.STUDENT)
+
+    calls = 0
+
+    def denied_then_speculate(_req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "tool_calls",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "find_researcher",
+                                            "arguments": json.dumps({"query": "Bruno Costa"}),
+                                        },
+                                    }
+                                ],
+                            },
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": "Não tenho autorização, mas o email deve ser bruno.fake@islagaia.pt.",
+                        },
+                    }
+                ]
+            },
+        )
+
+    spec_client = OpenAICompatibleLLMClient(
+        settings=Settings(
+            _env_file=None,
+            llm_provider="openai_compatible",
+            llm_base_url="http://localhost:11434/v1",
+            llm_model="qwen2.5:7b",
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(denied_then_speculate)),
+    )
+    events = list(
+        AgentOrchestrator(reports_dir=tmp_path, llm_client=spec_client).handle_message_stream(
+            db_session,
+            user=student,
+            message_text="Mostra-me o email do docente Bruno Costa",
+            reference_year=2026,
+        )
+    )
+    ans = events[-1]["data"]["answer"]
+    assert "@" not in ans or "bruno.fake" not in ans
+    assert "não tem autorização" in ans.lower()

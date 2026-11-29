@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  Archive,
+  ArchiveRestore,
   Check,
+  ChevronDown,
+  ChevronRight,
   Database,
   FileText,
   LogOut,
   MessageSquare,
+  MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
+  Pencil,
+  Pin,
+  PinOff,
   Search,
   ShieldAlert,
   SquarePen,
@@ -33,6 +41,10 @@ interface SidebarProps {
   conversations: ConversationItem[];
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
+  onUpdateConversation: (
+    id: string,
+    patch: { title?: string; is_pinned?: boolean; is_archived?: boolean },
+  ) => void;
   onDeleteConversation: (id: string) => void;
   onNewConversation: () => void;
   onLogout: () => void;
@@ -40,6 +52,12 @@ interface SidebarProps {
   onToggleOpen: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+}
+
+interface MenuState {
+  conversation: ConversationItem;
+  top: number;
+  left: number;
 }
 
 function getInitials(name: string): string {
@@ -56,6 +74,7 @@ export function Sidebar({
   conversations,
   activeConversationId,
   onSelectConversation,
+  onUpdateConversation,
   onDeleteConversation,
   onNewConversation,
   onLogout,
@@ -65,15 +84,67 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [menuState, setMenuState] = useState<MenuState | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (searchOpen && isOpen) {
       searchInputRef.current?.focus();
     }
   }, [searchOpen, isOpen]);
+
+  useEffect(() => {
+    if (editingId) {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }
+  }, [editingId]);
+
+  useEffect(() => {
+    if (!menuState) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuState(null);
+        setConfirmDeleteId(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setMenuState(null);
+        setConfirmDeleteId(null);
+        return;
+      }
+      const key = e.key.toLowerCase();
+      const targetConv = menuState.conversation;
+      if (key === "p") {
+        e.preventDefault();
+        onUpdateConversation(targetConv.id, { is_pinned: !targetConv.is_pinned });
+        setMenuState(null);
+      } else if (key === "r") {
+        e.preventDefault();
+        setEditingId(targetConv.id);
+        setEditingTitle(targetConv.title);
+        setMenuState(null);
+      } else if (key === "a") {
+        e.preventDefault();
+        onUpdateConversation(targetConv.id, { is_archived: !targetConv.is_archived });
+        setMenuState(null);
+      }
+    };
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuState, onUpdateConversation]);
 
   const canAccessAdmin = user.role === "admin" || user.role === "direction";
   const canViewAudit = user.permissions.includes("view_audit_logs");
@@ -102,11 +173,131 @@ export function Sidebar({
     ];
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredConversations = normalizedQuery
+  const matchingConversations = normalizedQuery
     ? conversations.filter((conv) => conv.title.toLowerCase().includes(normalizedQuery))
     : conversations;
 
+  const pinnedConversations = matchingConversations.filter((c) => !c.is_archived && c.is_pinned);
+  const recentConversations = matchingConversations.filter((c) => !c.is_archived && !c.is_pinned);
+  const archivedConversations = matchingConversations.filter((c) => c.is_archived);
+
   const userInitials = getInitials(user.full_name || user.email);
+
+  const commitRename = (conv: ConversationItem) => {
+    const trimmed = editingTitle.trim();
+    setEditingId(null);
+    if (trimmed && trimmed !== conv.title) {
+      onUpdateConversation(conv.id, { title: trimmed });
+    }
+  };
+
+  const openMenu = (e: React.MouseEvent<HTMLButtonElement>, conv: ConversationItem) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const menuWidth = 216;
+    const menuHeight = 220;
+    const left = Math.min(rect.right + 6, window.innerWidth - menuWidth - 12);
+    const top = Math.min(rect.top, window.innerHeight - menuHeight - 12);
+    setConfirmDeleteId(null);
+    setMenuState((prev) =>
+      prev?.conversation.id === conv.id ? null : { conversation: conv, top, left },
+    );
+  };
+
+  const renderConversationRow = (conv: ConversationItem, isMobile: boolean) => {
+    const isActive = activeConversationId === conv.id && activeSection === "chat";
+    const isMenuOpen = menuState?.conversation.id === conv.id;
+    const isEditing = editingId === conv.id;
+
+    if (isEditing) {
+      return (
+        <div
+          key={conv.id}
+          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#2a2a2a] border border-white/15"
+        >
+          <input
+            ref={renameInputRef}
+            type="text"
+            value={editingTitle}
+            onChange={(e) => setEditingTitle(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitRename(conv);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setEditingId(null);
+              }
+            }}
+            onBlur={() => commitRename(conv)}
+            className="flex-1 min-w-0 bg-transparent text-[13px] text-white focus:outline-none"
+          />
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              commitRename(conv);
+            }}
+            className="p-1 text-emerald-400 hover:text-emerald-300"
+            title="Guardar"
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={conv.id}
+        className={cn(
+          "group relative flex items-center rounded-lg transition-colors",
+          isActive || isMenuOpen
+            ? "bg-white/[0.09] text-white"
+            : "text-neutral-400 hover:bg-white/[0.05] hover:text-neutral-100",
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setMenuState(null);
+            setConfirmDeleteId(null);
+            onSelectSection("chat");
+            onSelectConversation(conv.id);
+            if (isMobile) onCloseMobile();
+          }}
+          title={conv.title}
+          className="flex-1 min-w-0 text-left px-2.5 py-2 text-[13px] truncate"
+        >
+          {conv.title}
+        </button>
+
+        <div className="flex items-center pr-1 shrink-0">
+          {conv.is_pinned && (
+            <Pin
+              className={cn(
+                "w-3.5 h-3.5 text-neutral-400 mr-0.5 transition-opacity",
+                isMenuOpen ? "opacity-100" : "opacity-80 group-hover:opacity-100",
+              )}
+            />
+          )}
+          <button
+            type="button"
+            title="Opções da conversa"
+            onClick={(e) => openMenu(e, conv)}
+            className={cn(
+              "p-1 rounded-md text-neutral-400 hover:text-white hover:bg-white/[0.08] transition-all",
+              isMenuOpen || isActive
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 focus:opacity-100",
+            )}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const renderExpandedContent = (isMobile = false) => (
     <div className="flex flex-col h-full bg-[#171717] text-neutral-200 select-none">
@@ -141,7 +332,7 @@ export function Sidebar({
               "p-2 rounded-lg transition-colors",
               searchOpen
                 ? "bg-white/[0.08] text-white"
-                : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.06]"
+                : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.06]",
             )}
           >
             <Search className="w-4 h-4" />
@@ -227,7 +418,7 @@ export function Sidebar({
                   "w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors",
                   active
                     ? "bg-white/[0.09] text-white font-medium"
-                    : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.05]"
+                    : "text-neutral-400 hover:text-neutral-100 hover:bg-white/[0.05]",
                 )}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -238,85 +429,52 @@ export function Sidebar({
       </nav>
 
       {/* Conversations List */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-3 min-h-0">
-        <div className="px-2.5 pb-1.5 text-[11px] font-medium text-neutral-500">
-          Recentes
-        </div>
-        {filteredConversations.length === 0 ? (
-          <p className="px-2.5 py-2 text-xs text-neutral-600">
-            {normalizedQuery ? "Sem resultados para a pesquisa." : "Sem conversas guardadas."}
-          </p>
-        ) : (
-          <div className="space-y-0.5">
-            {filteredConversations.map((conv) => {
-              const isActive = activeConversationId === conv.id && activeSection === "chat";
-              const isConfirming = confirmDeleteId === conv.id;
-              return (
-                <div
-                  key={conv.id}
-                  className={cn(
-                    "group relative flex items-center rounded-lg transition-colors",
-                    isActive
-                      ? "bg-white/[0.09] text-white"
-                      : "text-neutral-400 hover:bg-white/[0.05] hover:text-neutral-100"
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmDeleteId(null);
-                      onSelectSection("chat");
-                      onSelectConversation(conv.id);
-                      if (isMobile) onCloseMobile();
-                    }}
-                    title={conv.title}
-                    className="flex-1 min-w-0 text-left px-2.5 py-2 text-[13px] truncate"
-                  >
-                    {conv.title}
-                  </button>
+      <div className="flex-1 overflow-y-auto px-2.5 py-3 min-h-0 space-y-4">
+        {pinnedConversations.length > 0 && (
+          <div>
+            <div className="px-2.5 pb-1.5 text-[11px] font-medium text-neutral-500">
+              Fixadas
+            </div>
+            <div className="space-y-0.5">
+              {pinnedConversations.map((conv) => renderConversationRow(conv, isMobile))}
+            </div>
+          </div>
+        )}
 
-                  {isConfirming ? (
-                    <div className="flex items-center gap-0.5 pr-1.5 shrink-0">
-                      <button
-                        type="button"
-                        title="Confirmar eliminação"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmDeleteId(null);
-                          onDeleteConversation(conv.id);
-                        }}
-                        className="p-1 rounded-md text-red-400 hover:text-red-300 hover:bg-red-950/60 transition-colors"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Cancelar"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setConfirmDeleteId(null);
-                        }}
-                        className="p-1 rounded-md text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      title="Eliminar conversa"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setConfirmDeleteId(conv.id);
-                      }}
-                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 mr-1 rounded-md text-neutral-500 hover:text-red-400 hover:bg-white/[0.06] transition-all shrink-0"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+        <div>
+          <div className="px-2.5 pb-1.5 text-[11px] font-medium text-neutral-500">
+            Recentes
+          </div>
+          {recentConversations.length === 0 && pinnedConversations.length === 0 ? (
+            <p className="px-2.5 py-2 text-xs text-neutral-600">
+              {normalizedQuery ? "Sem resultados para a pesquisa." : "Sem conversas guardadas."}
+            </p>
+          ) : (
+            <div className="space-y-0.5">
+              {recentConversations.map((conv) => renderConversationRow(conv, isMobile))}
+            </div>
+          )}
+        </div>
+
+        {archivedConversations.length > 0 && (
+          <div className="pt-1 border-t border-white/[0.06]">
+            <button
+              type="button"
+              onClick={() => setShowArchived((prev) => !prev)}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-neutral-500 hover:text-neutral-300 transition-colors"
+            >
+              <span>Arquivadas ({archivedConversations.length})</span>
+              {showArchived ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {showArchived && (
+              <div className="space-y-0.5 mt-1">
+                {archivedConversations.map((conv) => renderConversationRow(conv, isMobile))}
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -403,7 +561,7 @@ export function Sidebar({
                   "w-9 h-9 rounded-lg flex items-center justify-center transition-colors",
                   active
                     ? "bg-white/[0.1] text-white"
-                    : "text-neutral-400 hover:text-white hover:bg-white/[0.06]"
+                    : "text-neutral-400 hover:text-white hover:bg-white/[0.06]",
                 )}
               >
                 <Icon className="w-4 h-4" />
@@ -431,7 +589,7 @@ export function Sidebar({
       <aside
         className={cn(
           "hidden lg:flex shrink-0 h-screen sticky top-0 border-r border-white/[0.06] overflow-hidden transition-[width] duration-200 ease-out",
-          isOpen ? "w-[268px]" : "w-[52px]"
+          isOpen ? "w-[268px]" : "w-[52px]",
         )}
       >
         <div className="w-full h-full">
@@ -450,6 +608,108 @@ export function Sidebar({
           <aside className="relative z-10 w-[280px] max-w-[85vw] h-full border-r border-white/[0.08] shadow-2xl">
             {renderExpandedContent(true)}
           </aside>
+        </div>
+      )}
+
+      {/* Floating ChatGPT-style Conversation Context Menu */}
+      {menuState && (
+        <div
+          ref={menuRef}
+          style={{ top: menuState.top, left: menuState.left }}
+          className="fixed z-[60] w-[216px] rounded-2xl bg-[#2f2f2f] border border-white/[0.08] shadow-[0_14px_40px_rgba(0,0,0,0.55)] p-1.5 text-[13px] text-neutral-100"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onUpdateConversation(menuState.conversation.id, {
+                is_pinned: !menuState.conversation.is_pinned,
+              });
+              setMenuState(null);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              {menuState.conversation.is_pinned ? (
+                <PinOff className="w-4 h-4 text-neutral-300" />
+              ) : (
+                <Pin className="w-4 h-4 text-neutral-300" />
+              )}
+              <span>{menuState.conversation.is_pinned ? "Desafixar" : "Fixar"}</span>
+            </span>
+            <span className="text-[11px] text-neutral-500 font-mono">P</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingId(menuState.conversation.id);
+              setEditingTitle(menuState.conversation.title);
+              setMenuState(null);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              <Pencil className="w-4 h-4 text-neutral-300" />
+              <span>Renomear</span>
+            </span>
+            <span className="text-[11px] text-neutral-500 font-mono">R</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              onUpdateConversation(menuState.conversation.id, {
+                is_archived: !menuState.conversation.is_archived,
+              });
+              setMenuState(null);
+            }}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-white/[0.08] transition-colors"
+          >
+            <span className="flex items-center gap-2.5">
+              {menuState.conversation.is_archived ? (
+                <ArchiveRestore className="w-4 h-4 text-neutral-300" />
+              ) : (
+                <Archive className="w-4 h-4 text-neutral-300" />
+              )}
+              <span>{menuState.conversation.is_archived ? "Desarquivar" : "Arquivar"}</span>
+            </span>
+            <span className="text-[11px] text-neutral-500 font-mono">A</span>
+          </button>
+
+          <div className="my-1 h-px bg-white/[0.08]" />
+
+          {confirmDeleteId === menuState.conversation.id ? (
+            <div className="flex items-center gap-1 px-1.5 py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const id = menuState.conversation.id;
+                  setConfirmDeleteId(null);
+                  setMenuState(null);
+                  onDeleteConversation(id);
+                }}
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-medium transition-colors"
+              >
+                Confirmar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(null)}
+                className="px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-neutral-300 text-xs transition-colors"
+              >
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmDeleteId(menuState.conversation.id)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Eliminar</span>
+            </button>
+          )}
         </div>
       )}
     </>

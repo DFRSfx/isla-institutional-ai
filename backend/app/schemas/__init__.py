@@ -182,8 +182,16 @@ class ConversationResponse(BaseModel):
 
     id: UUID
     title: str
+    is_pinned: bool = False
+    is_archived: bool = False
     created_at: datetime
     updated_at: datetime
+
+
+class ConversationUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    is_pinned: bool | None = None
+    is_archived: bool | None = None
 
 
 class MessageResponse(BaseModel):

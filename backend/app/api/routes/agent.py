@@ -16,6 +16,7 @@ from app.schemas import (
     ChatRequest,
     ChatResponse,
     ConversationResponse,
+    ConversationUpdateRequest,
     MessageResponse,
     ReportBundleResponse,
 )
@@ -93,14 +94,15 @@ def chat_stream(
 
 @router.get("/conversations", response_model=list[ConversationResponse])
 def list_conversations(
+    include_archived: bool = False,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[ConversationResponse]:
+    stmt = select(Conversation).where(Conversation.user_id == user.id)
+    if not include_archived:
+        stmt = stmt.where(Conversation.is_archived.is_(False))
     convs = db.scalars(
-        select(Conversation)
-        .where(Conversation.user_id == user.id)
-        .order_by(desc(Conversation.updated_at))
-        .limit(50)
+        stmt.order_by(desc(Conversation.is_pinned), desc(Conversation.updated_at)).limit(100)
     ).all()
     return [ConversationResponse.model_validate(c) for c in convs]
 
@@ -175,3 +177,60 @@ def delete_conversation(
     )
     db.commit()
     return {"status": "deleted", "conversation_id": str(conversation_id)}
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationResponse)
+def update_conversation(
+    conversation_id: UUID,
+    payload: ConversationUpdateRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ConversationResponse:
+    conv = db.scalar(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user.id,
+        )
+    )
+    if conv is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Conversação não encontrada.",
+        )
+
+    changes: dict[str, object] = {}
+    if payload.title is not None:
+        cleaned = payload.title.strip()
+        if not cleaned:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="O título da conversação não pode estar vazio.",
+            )
+        conv.title = cleaned[:255]
+        changes["title"] = conv.title
+    if payload.is_pinned is not None:
+        conv.is_pinned = payload.is_pinned
+        changes["is_pinned"] = conv.is_pinned
+    if payload.is_archived is not None:
+        conv.is_archived = payload.is_archived
+        if conv.is_archived:
+            conv.is_pinned = False
+        changes["is_archived"] = conv.is_archived
+
+    if changes:
+        record_audit_log(
+            db,
+            action="conversation.update",
+            resource_type="conversation",
+            resource_id=str(conversation_id),
+            user_id=user.id,
+            user_role=user.role,
+            status="success",
+            details=changes,
+            ip_address=request.client.host if request.client else None,
+        )
+        db.commit()
+        db.refresh(conv)
+
+    return ConversationResponse.model_validate(conv)

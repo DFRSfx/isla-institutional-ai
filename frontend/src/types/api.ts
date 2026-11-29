@@ -106,6 +106,8 @@ export interface ChatResponse {
 export interface ConversationItem {
   id: string;
   title: string;
+  is_pinned: boolean;
+  is_archived: boolean;
   created_at: string;
   updated_at: string;
 }

@@ -166,12 +166,23 @@ export const api = {
     }
   },
 
-  listConversations(): Promise<ConversationItem[]> {
-    return request<ConversationItem[]>("/api/v1/conversations");
+  listConversations(includeArchived = false): Promise<ConversationItem[]> {
+    const query = includeArchived ? "?include_archived=true" : "";
+    return request<ConversationItem[]>(`/api/v1/conversations${query}`);
   },
 
   listMessages(conversationId: string): Promise<MessageItem[]> {
     return request<MessageItem[]>(`/api/v1/conversations/${conversationId}/messages`);
+  },
+
+  updateConversation(
+    conversationId: string,
+    payload: { title?: string; is_pinned?: boolean; is_archived?: boolean },
+  ): Promise<ConversationItem> {
+    return request<ConversationItem>(`/api/v1/conversations/${conversationId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
   },
 
   deleteConversation(

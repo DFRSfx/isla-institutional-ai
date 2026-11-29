@@ -28,7 +28,7 @@ export function App() {
 
   const loadConversations = useCallback(async () => {
     try {
-      const list = await api.listConversations();
+      const list = await api.listConversations(true);
       setConversations(list);
     } catch {
       // ignora erro transitório na listagem
@@ -194,6 +194,31 @@ export function App() {
     setAnimatingMessageId(null);
   }, []);
 
+  const handleUpdateConversation = async (
+    conversationId: string,
+    patch: { title?: string; is_pinned?: boolean; is_archived?: boolean },
+  ) => {
+    try {
+      const updated = await api.updateConversation(conversationId, patch);
+      setConversations((prev) =>
+        prev
+          .map((c) => (c.id === conversationId ? updated : c))
+          .sort((a, b) => {
+            if (a.is_pinned !== b.is_pinned) return a.is_pinned ? -1 : 1;
+            return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+          }),
+      );
+      if (patch.is_archived && activeConversationId === conversationId) {
+        setActiveConversationId(null);
+        setMessages([]);
+      }
+    } catch (err) {
+      setChatError(
+        err instanceof ApiError ? err.message : "Erro ao atualizar a conversação.",
+      );
+    }
+  };
+
   const handleLogout = async () => {
     try {
       await api.logout();
@@ -235,6 +260,7 @@ export function App() {
         conversations={conversations}
         activeConversationId={activeConversationId}
         onSelectConversation={(id) => void handleSelectConversation(id)}
+        onUpdateConversation={(id, patch) => void handleUpdateConversation(id, patch)}
         onDeleteConversation={(id) => void handleDeleteConversation(id)}
         onNewConversation={handleNewConversation}
         onLogout={() => void handleLogout()}

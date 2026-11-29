@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUpIcon,
   BarChart3,
+  Check,
+  ChevronDown,
   Database,
   FileSpreadsheet,
   FileText,
@@ -16,6 +18,7 @@ import {
 
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import type { ModelTier } from "@/types/api";
 
 interface SlashCommand {
   command: string;
@@ -87,7 +90,35 @@ export interface VercelV0ChatProps {
   compact?: boolean;
   placeholder?: string;
   userRole?: string;
+  modelTier?: ModelTier;
+  onChangeModelTier?: (tier: ModelTier) => void;
 }
+
+const MODEL_OPTIONS: Array<{
+  id: ModelTier;
+  label: string;
+  modelLabel: string;
+  hint: string;
+}> = [
+  {
+    id: "fast",
+    label: "Rápido",
+    modelLabel: "Qwen 2.5 7B",
+    hint: "100% GPU · ~17s média",
+  },
+  {
+    id: "balanced",
+    label: "Médio",
+    modelLabel: "Qwen 3.5 9B",
+    hint: "Recomendado · 3/3 precisão · ~24s",
+  },
+  {
+    id: "accurate",
+    label: "Lento",
+    modelLabel: "Qwen 2.5 14B",
+    hint: "GPU+RAM · máximo rigor · ~100s",
+  },
+];
 
 const SINGLE_LINE_HEIGHT = 36;
 const MAX_TEXTAREA_HEIGHT = 200;
@@ -101,16 +132,22 @@ export function VercelV0Chat({
   compact = false,
   placeholder,
   userRole,
+  modelTier = "balanced",
+  onChangeModelTier,
 }: VercelV0ChatProps) {
   const [value, setValue] = useState("");
   const [mode, setMode] = useState<"chat" | "report">("chat");
   const [isMultiLine, setIsMultiLine] = useState(false);
   const [forceExpanded, setForceExpanded] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
+  const modelMenuRef = useRef<HTMLDivElement>(null);
+
+  const currentModel = MODEL_OPTIONS.find((m) => m.id === modelTier) ?? MODEL_OPTIONS[1];
 
   const isExpanded = isMultiLine || forceExpanded;
 
@@ -158,15 +195,18 @@ export function VercelV0Chat({
   }, [value]);
 
   useEffect(() => {
-    if (!plusMenuOpen) return;
+    if (!plusMenuOpen && !modelMenuOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
       if (plusMenuRef.current && !plusMenuRef.current.contains(e.target as Node)) {
         setPlusMenuOpen(false);
       }
+      if (modelMenuRef.current && !modelMenuRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
     };
     window.addEventListener("mousedown", handlePointerDown);
     return () => window.removeEventListener("mousedown", handlePointerDown);
-  }, [plusMenuOpen]);
+  }, [plusMenuOpen, modelMenuOpen]);
 
   const applySlashCommand = (cmd: SlashCommand) => {
     setValue(cmd.prompt);
@@ -488,12 +528,54 @@ export function VercelV0Chat({
               </div>
             )}
 
-            {isExpanded && (
-              <div className="hidden sm:flex items-center gap-1.5 text-xs animate-chat-step-enter">
-                <span className="font-medium text-neutral-200">qwen2.5:7b</span>
-                <span className="text-neutral-500">Local</span>
-              </div>
-            )}
+            <div className="relative" ref={modelMenuRef}>
+              <button
+                type="button"
+                onClick={() => setModelMenuOpen((prev) => !prev)}
+                title={`Perfil atual: ${currentModel.label} (${currentModel.modelLabel})`}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs text-neutral-300 hover:text-white hover:bg-white/[0.08] transition-colors"
+              >
+                <span className="font-medium">{currentModel.label}</span>
+                <span className="hidden sm:inline text-neutral-500">· {currentModel.modelLabel}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-neutral-400" />
+              </button>
+
+              {modelMenuOpen && (
+                <div className="absolute bottom-full right-0 mb-2 w-64 rounded-2xl bg-[#2f2f2f] border border-white/[0.1] shadow-2xl p-1.5 z-30 text-[13px]">
+                  <div className="px-3 py-1 text-[11px] font-medium text-neutral-400">
+                    Velocidade & Precisão
+                  </div>
+                  {MODEL_OPTIONS.map((opt) => {
+                    const selected = opt.id === currentModel.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          onChangeModelTier?.(opt.id);
+                          setModelMenuOpen(false);
+                        }}
+                        className={cn(
+                          "w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition-colors",
+                          selected ? "bg-white/[0.1] text-white" : "text-neutral-200 hover:bg-white/[0.06]",
+                        )}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 font-medium">
+                            <span>{opt.label}</span>
+                            <span className="text-[11px] text-neutral-400 font-normal">
+                              · {opt.modelLabel}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-neutral-400 truncate">{opt.hint}</div>
+                        </div>
+                        {selected && <Check className="w-4 h-4 text-emerald-400 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <button
               type="button"

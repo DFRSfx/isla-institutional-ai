@@ -1,4 +1,5 @@
 export type UserRole = "admin" | "direction" | "faculty" | "student";
+export type ModelTier = "fast" | "balanced" | "accurate";
 
 export interface UserProfile {
   id: string;

@@ -8,6 +8,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.agent.graph import AgentOrchestrator
+from app.agent.llm_client import OpenAICompatibleLLMClient
 from app.api.deps import get_current_user
 from app.database.session import get_db
 from app.models.conversation import Conversation, Message
@@ -25,8 +26,39 @@ from app.services.audit import record_audit_log
 router = APIRouter(tags=["agent"])
 
 
+MODEL_TIER_PRESETS: dict[str, tuple[str, float]] = {
+    "fast": ("qwen2.5:7b", 45.0),
+    "balanced": ("hf.co/unsloth/Qwen3.5-9B-GGUF:Q4_K_M", 90.0),
+    "accurate": ("hf.co/bartowski/Qwen2.5-14B-Instruct-GGUF:IQ4_XS", 180.0),
+}
+
+
 def get_orchestrator() -> AgentOrchestrator:
     return AgentOrchestrator()
+
+
+def _resolve_orchestrator_for_tier(
+    orchestrator: AgentOrchestrator,
+    model_tier: str | None,
+) -> AgentOrchestrator:
+    if not model_tier or model_tier not in MODEL_TIER_PRESETS:
+        return orchestrator
+    llm_client = getattr(orchestrator, "llm_client", None)
+    if not isinstance(llm_client, OpenAICompatibleLLMClient):
+        return orchestrator
+    if llm_client.settings.llm_provider != "openai_compatible":
+        return orchestrator
+    model_name, min_timeout = MODEL_TIER_PRESETS[model_tier]
+    updated_settings = llm_client.settings.model_copy(
+        update={
+            "llm_model": model_name,
+            "llm_timeout_seconds": max(llm_client.settings.llm_timeout_seconds, min_timeout),
+        }
+    )
+    return AgentOrchestrator(
+        reports_dir=orchestrator.reports_dir,
+        llm_client=OpenAICompatibleLLMClient(settings=updated_settings),
+    )
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -37,7 +69,8 @@ def chat(
     db: Session = Depends(get_db),
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
 ) -> ChatResponse:
-    result = orchestrator.handle_message(
+    active_orchestrator = _resolve_orchestrator_for_tier(orchestrator, payload.model_tier)
+    result = active_orchestrator.handle_message(
         db,
         user=user,
         message_text=payload.message,
@@ -68,9 +101,10 @@ def chat_stream(
     orchestrator: AgentOrchestrator = Depends(get_orchestrator),
 ) -> StreamingResponse:
     ip = request.client.host if request.client else None
+    active_orchestrator = _resolve_orchestrator_for_tier(orchestrator, payload.model_tier)
 
     def event_generator() -> Iterator[str]:
-        for evt in orchestrator.handle_message_stream(
+        for evt in active_orchestrator.handle_message_stream(
             db,
             user=user,
             message_text=payload.message,

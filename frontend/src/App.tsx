@@ -7,7 +7,7 @@ import { ChatPage } from "@/pages/ChatPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { ReportsPage } from "@/pages/ReportsPage";
 import { ApiError, api } from "@/services/api";
-import type { ConversationItem, MessageItem, UserProfile } from "@/types/api";
+import type { ConversationItem, MessageItem, ModelTier, UserProfile } from "@/types/api";
 
 export function App() {
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -23,6 +23,7 @@ export function App() {
   const [liveThinking, setLiveThinking] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [modelTier, setModelTier] = useState<ModelTier>("balanced");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -179,7 +180,9 @@ export function App() {
             ),
           );
         },
-      });
+      },
+      modelTier,
+    );
       void loadConversations();
     } catch (err) {
       setStreamingMessageId(null);
@@ -319,6 +322,8 @@ export function App() {
             onTypingComplete={handleTypingComplete}
             isSending={isSending}
             error={chatError}
+            modelTier={modelTier}
+            onChangeModelTier={setModelTier}
             onSendMessage={handleSendMessage}
             onNewConversation={handleNewConversation}
             onOpenExcelImport={() => setActiveSection("admin")}

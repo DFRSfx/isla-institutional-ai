@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -153,6 +153,7 @@ class PublicationResponse(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: UUID | None = None
+    model_tier: Literal["fast", "balanced", "accurate"] | None = None
 
 
 class ReportBundleResponse(BaseModel):

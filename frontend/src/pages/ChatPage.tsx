@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import { AgentThinkingIndicator } from "@/components/AgentThinkingIndicator";
 import { ChatMessageCard } from "@/components/ChatMessageCard";
 import { VercelV0Chat } from "@/components/ui/v0-ai-chat";
-import type { MessageItem, UserProfile } from "@/types/api";
+import type { MessageItem, ModelTier, UserProfile } from "@/types/api";
 
 interface ChatPageProps {
   user: UserProfile;
@@ -16,6 +16,8 @@ interface ChatPageProps {
   onTypingComplete: () => void;
   isSending: boolean;
   error: string | null;
+  modelTier: ModelTier;
+  onChangeModelTier: (tier: ModelTier) => void;
   onSendMessage: (message: string) => Promise<void>;
   onNewConversation: () => void;
   onOpenExcelImport: () => void;
@@ -32,6 +34,8 @@ export function ChatPage({
   onTypingComplete,
   isSending,
   error,
+  modelTier,
+  onChangeModelTier,
   onSendMessage,
   onNewConversation,
   onOpenExcelImport,
@@ -68,6 +72,8 @@ export function ChatPage({
           onOpenExcelImport={onOpenExcelImport}
           canUploadExcel={canUploadExcel}
           isLoading={isSending}
+          modelTier={modelTier}
+          onChangeModelTier={onChangeModelTier}
           userRole={user.role}
         />
       </div>
@@ -111,6 +117,8 @@ export function ChatPage({
           onOpenExcelImport={onOpenExcelImport}
           canUploadExcel={canUploadExcel}
           isLoading={isSending}
+          modelTier={modelTier}
+          onChangeModelTier={onChangeModelTier}
           userRole={user.role}
           placeholder="Pede esclarecimentos ou refina o relatório (ex.: Acrescenta uma comparação entre 2024 e 2025)..."
         />

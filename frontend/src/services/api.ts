@@ -5,6 +5,7 @@ import type {
   ExcelImportRecord,
   ExcelPreviewResponse,
   MessageItem,
+  ModelTier,
   PendingAuthorMatch,
   ReportBundle,
   SourceSnapshot,
@@ -68,12 +69,17 @@ export const api = {
     return request<UserProfile>("/api/v1/auth/me");
   },
 
-  sendChatMessage(message: string, conversationId?: string | null): Promise<ChatResponse> {
+  sendChatMessage(
+    message: string,
+    conversationId?: string | null,
+    modelTier: ModelTier = "balanced",
+  ): Promise<ChatResponse> {
     return request<ChatResponse>("/api/v1/chat", {
       method: "POST",
       body: JSON.stringify({
         message,
         conversation_id: conversationId ?? null,
+        model_tier: modelTier,
       }),
     });
   },
@@ -102,6 +108,7 @@ export const api = {
         thinking_text?: string | null;
       }) => void;
     },
+    modelTier: ModelTier = "balanced",
   ): Promise<void> {
     const res = await fetch("/api/v1/chat/stream", {
       method: "POST",
@@ -110,6 +117,7 @@ export const api = {
       body: JSON.stringify({
         message,
         conversation_id: conversationId ?? null,
+        model_tier: modelTier,
       }),
     });
     if (!res.ok || !res.body) {

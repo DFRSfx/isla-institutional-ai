@@ -481,3 +481,78 @@ def test_stream_allows_natural_llm_followup_explanation_without_hardcoded_clarif
     done = events[-1]["data"]
     assert "Numero de Citações" in done["answer"]
     assert "Para garantir resultados rigorosos" not in done["answer"]
+
+
+def test_stream_blocks_hallucinated_count_after_find_researcher_only(
+    db_session: Session,
+    tmp_path: Path,
+) -> None:
+    _seed_data(db_session)
+    direction = make_user(db_session, email="direcao.guard2@islagaia.pt", role=UserRole.DIRECTION)
+
+    calls = 0
+
+    def only_find_handler(_req: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "choices": [
+                        {
+                            "finish_reason": "tool_calls",
+                            "message": {
+                                "role": "assistant",
+                                "content": "",
+                                "tool_calls": [
+                                    {
+                                        "id": "call_1",
+                                        "type": "function",
+                                        "function": {
+                                            "name": "find_researcher",
+                                            "arguments": json.dumps({"query": "Bruno Costa"}),
+                                        },
+                                    }
+                                ],
+                            },
+                        }
+                    ]
+                },
+            )
+        # LLM para aqui e inventa "6 publicações" sem chamar get_scientific_production_report_data
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "finish_reason": "stop",
+                        "message": {
+                            "role": "assistant",
+                            "content": "O docente Bruno Costa tem 6 publicações registradas.",
+                        },
+                    }
+                ]
+            },
+        )
+
+    bad_client = OpenAICompatibleLLMClient(
+        settings=Settings(
+            _env_file=None,
+            llm_provider="openai_compatible",
+            llm_base_url="http://localhost:11434/v1",
+            llm_model="qwen2.5:7b",
+        ),
+        http_client=httpx.Client(transport=httpx.MockTransport(only_find_handler)),
+    )
+    events = list(
+        AgentOrchestrator(reports_dir=tmp_path, llm_client=bad_client).handle_message_stream(
+            db_session,
+            user=direction,
+            message_text="quantas publicações tem o prof bruno?",
+            reference_year=2026,
+        )
+    )
+    meta = next(e["data"] for e in events if e["event"] == "meta")
+    assert meta["analytics_summary"]["kpis"]["publications"] == 1
+    assert "6 publicações" not in events[-1]["data"]["answer"]

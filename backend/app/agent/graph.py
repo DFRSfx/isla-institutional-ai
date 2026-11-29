@@ -939,8 +939,14 @@ class AgentOrchestrator:
                             }
                         )
 
-                # Guardrail anti-alucinação apenas quando o LLM ignorou ferramentas num pedido novo de métricas
-                if len(tool_calls_meta) == 0:
+                # Guardrail anti-alucinação:
+                # 1) Se o LLM ignorou ferramentas num pedido novo de métricas, ou
+                # 2) Se chamou apenas `find_researcher` (sem `get_scientific_production_report_data` / RAG)
+                #    e mesmo assim afirmou um número de publicações/citações não calculado em SQL.
+                called_only_lookup = bool(tool_calls_meta) and analytics_summary is None and all(
+                    tc.get("tool") == "find_researcher" for tc in tool_calls_meta
+                )
+                if len(tool_calls_meta) == 0 or called_only_lookup:
                     if not direct_answer:
                         raise LLMClientError("LLM não produziu resposta.")
                     det_plan = build_execution_plan(
@@ -966,8 +972,13 @@ class AgentOrchestrator:
                             )
                         )
                         answer_has_numbers = bool(re.search(r"\b\d+\b", direct_answer))
-                        if (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer) or (
-                            asks_metrics and answer_has_numbers
+                        if called_only_lookup and asks_metrics and answer_has_numbers:
+                            raise LLMClientError(
+                                "LLM afirmou métricas sem chamar `get_scientific_production_report_data`."
+                            )
+                        if len(tool_calls_meta) == 0 and (
+                            (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer)
+                            or (asks_metrics and answer_has_numbers)
                         ):
                             raise LLMClientError(
                                 "LLM respondeu a pedido analítico sem invocar ferramentas estruturadas."

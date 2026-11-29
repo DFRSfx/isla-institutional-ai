@@ -184,6 +184,12 @@ def execute_registered_tool(
             for h in res["hypotheses"]
         ]
         llm_res = {**res, "hypotheses": sanitized_hypotheses}
+        if len(res["matches"]) == 1 and not res["access_denied"]:
+            llm_res["next_step_hint"] = (
+                "Identidade confirmada. Esta ferramenta devolve apenas o perfil do docente "
+                "(não contém contagem de publicações nem citações). Chame agora "
+                "`get_scientific_production_report_data` com `researcher_id` para obter os números exatos."
+            )
         return ToolExecutionOutput(
             tool_name=name,
             llm_payload=llm_res,

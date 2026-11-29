@@ -376,6 +376,18 @@ def test_agent_resolves_unique_name_and_requires_confirmation_for_ambiguous_name
         id_body = id_resp.json()
         assert id_body["needs_clarification"] is False
         assert id_body["analytics_summary"]["kpis"]["publications"] == 1
+
+        # 4. Pergunta com frase longa após o nome ('prof firmino e as suas publicações') não pode poluir o nome extraído
+        from app.agent.graph import _extract_researcher_name_hint, build_execution_plan
+
+        assert _extract_researcher_name_hint(
+            "estou a falar dos dados sobre o prof firmino e as suas publicações"
+        ) == "firmino"
+        followup_plan = build_execution_plan(
+            "de onde vem este dados: Citações: 23",
+            previous_scope={"researcher_id": "27eaa652-36df-4434-aa49-1041af50e07f"},
+        )
+        assert followup_plan.intent == "provenance_followup"
         assert id_body["report_bundle"] is not None
 
 

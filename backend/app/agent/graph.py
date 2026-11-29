@@ -112,6 +112,22 @@ _TRAILING_STOPWORDS = frozenset(
         "da",
         "dos",
         "das",
+        "e",
+        "as",
+        "os",
+        "a",
+        "o",
+        "suas",
+        "seus",
+        "sua",
+        "seu",
+        "publicacoes",
+        "publicacao",
+        "artigos",
+        "citacoes",
+        "dados",
+        "indicadores",
+        "metricas",
         "total",
         "isla",
         "est",
@@ -131,7 +147,14 @@ _TRAILING_STOPWORDS = frozenset(
 
 
 def _clean_extracted_name(raw_candidate: str) -> str | None:
-    tokens = raw_candidate.strip(" .,;:?!\"'()").split()
+    # Corta antes de conjunções de frase como "e as suas", "e os seus", "sobre", etc.
+    clause_cut = re.split(
+        r"\s+(?:e\s+(?:as|os|a|o|suas?|seus?|quant[ao]s?)|sobre|com|para|que|onde|como)\b",
+        raw_candidate,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
+    tokens = clause_cut.strip(" .,;:?!\"'()").split()
     while tokens and normalize_text(tokens[-1]) in _TRAILING_STOPWORDS:
         tokens.pop()
     while tokens and tokens[-1].isdigit():
@@ -276,6 +299,26 @@ def build_execution_plan(
             year_from=year_from,
             year_to=year_to,
             steps=["Executar pesquisa semântica (RAG local) nas publicações indexadas"],
+        )
+
+    # Caso 2C: pergunta de seguimento / proveniência sobre a resposta anterior
+    provenance_markers = (
+        "de onde vem",
+        "de onde vieram",
+        "origem",
+        "como calcul",
+        "porque",
+        "por que",
+        "explica",
+        "estou a falar",
+        "esses dados",
+        "este dados",
+        "estes dados",
+    )
+    if prev and any(m in norm for m in provenance_markers):
+        return AgentPlan(
+            intent="provenance_followup",
+            steps=["Explicar a origem e o cálculo dos dados apresentados anteriormente"],
         )
 
     # Caso 3: análise/relatório por escola ou institucional com âmbito suficientemente claro
@@ -504,6 +547,34 @@ class AgentOrchestrator:
                 ["Router rápido -> consultar estado das fontes sincronizadas"],
                 [out.audit_meta],
                 out.sources,
+                None,
+                None,
+            )
+
+        if plan.intent == "provenance_followup":
+            prev_sources: list[dict[str, Any]] = []
+            for m in reversed(prev_messages):
+                if m.role == "assistant" and m.sources_json:
+                    prev_sources = list(m.sources_json)
+                    break
+            if not prev_sources:
+                prev_sources = get_data_sources_status(ctx)["sources"]
+            return (
+                {
+                    "previous_scope": previous_scope,
+                    "sources": prev_sources,
+                    "field_provenance": {
+                        "publications": "Contagem de registos distintos em `publications` (Portal Científico ISLA) associados ao âmbito/docente.",
+                        "citations": "Soma do campo `Numero de Citações` (`citations_count`) das publicações do âmbito/docente na API do Portal Científico.",
+                        "scopus_wos": "Contagem de publicações com `Indexada Scopus` / `Indexada WoS` verdadeiros na API do Portal Científico.",
+                        "quartis": "Contagem do campo `Quartil` (`Q1`–`Q4`) na API do Portal Científico; publicações sem quartil preenchido são contadas à parte.",
+                        "open_access": "Contagem de publicações com `Open Access` verdadeiro na API do Portal Científico.",
+                        "researcher_identity": "Cruzamento determinístico entre `Ciência ID`/`Email` do Portal Científico e o Excel de Docentes da Intranet.",
+                    },
+                },
+                ["Router rápido -> explicar proveniência e cálculo dos indicadores anteriores"],
+                [{"tool": "provenance_explain", "scope": previous_scope}],
+                prev_sources,
                 None,
                 None,
             )

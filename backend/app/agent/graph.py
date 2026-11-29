@@ -689,7 +689,7 @@ class AgentOrchestrator:
                     f'Pesquisa semântica (RAG): "{user_message[:55]}"',
                     (
                         f"Recuperadas {len(out.llm_payload.get('matches', []))} publicações mais relevantes "
-                        f"({out.llm_payload.get('indexed_publications', 0)} indexadas)"
+                        f"({out.llm_payload.get('catalog_embeddings_searched', 0)} indexadas)"
                     ),
                 ],
                 [out.audit_meta],
@@ -980,6 +980,11 @@ class AgentOrchestrator:
                         reference_year=reference_year,
                     )
                     is_explanatory_followup = bool(prev_messages) and det_plan.intent == "provenance_followup"
+                    has_prev_rag = any(
+                        isinstance(tc, dict) and tc.get("tool") == "search_publications_semantic"
+                        for m in prev_messages
+                        for tc in (m.tool_calls_json or [])
+                    )
                     if not is_explanatory_followup:
                         norm_u = normalize_text(message_text)
                         asks_metrics = any(
@@ -1015,7 +1020,7 @@ class AgentOrchestrator:
                         if len(tool_calls_meta) == 0 and (
                             (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer)
                             or (asks_metrics and answer_has_numbers)
-                            or (asks_entities and "?" not in direct_answer)
+                            or (asks_entities and not has_prev_rag and "?" not in direct_answer)
                         ):
                             raise LLMClientError(
                                 "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."

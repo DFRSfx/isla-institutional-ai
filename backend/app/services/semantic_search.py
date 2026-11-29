@@ -332,7 +332,12 @@ def search_publications_semantic(
     return {
         "query": query,
         "embedding_model": model,
-        "indexed_publications": idx_status["indexed_publications"],
+        "returned_matches_count": len(results),
+        "catalog_embeddings_searched": idx_status["indexed_publications"],
+        "semantic_note": (
+            "Resultados ordenados por similaridade semântica (top-k); "
+            "não confundir `catalog_embeddings_searched` com o número de artigos deste tema."
+        ),
         "matches": results,
         "top_topic_researchers": top_topic_researchers,
         "sources": sources,

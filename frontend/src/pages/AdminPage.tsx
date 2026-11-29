@@ -223,6 +223,38 @@ export function AdminPage({ user, mode }: AdminPageProps) {
     }
   };
 
+  const handleBulkApproveMatches = async () => {
+    const approvable = pendingMatches
+      .map((item) => ({
+        item,
+        candidateId: selectedCandidates[item.authorship_id] || item.candidates[0]?.id || null,
+      }))
+      .filter((entry): entry is { item: PendingAuthorMatch; candidateId: string } =>
+        Boolean(entry.candidateId),
+      );
+    if (approvable.length === 0) return;
+    setBusy("bulk-approve");
+    setFeedback(null);
+    try {
+      for (const entry of approvable) {
+        await api.decideAuthorMatch(entry.item.authorship_id, "approve", entry.candidateId);
+      }
+      setFeedback({
+        type: "ok",
+        text: `${approvable.length} correspondência(s) aprovada(s) em lote.`,
+      });
+      await refreshData();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof ApiError ? err.message : "Erro ao aprovar correspondências em lote.",
+      });
+      await refreshData();
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (mode === "audit") {
     return (
       <div className="flex-1 overflow-y-auto p-6 max-w-5xl mx-auto w-full space-y-6">
@@ -527,10 +559,29 @@ export function AdminPage({ user, mode }: AdminPageProps) {
         <>
           {/* Revisão de Correspondências Pendentes */}
           <div className="rounded-2xl bg-neutral-900/60 border border-neutral-800 overflow-hidden">
-            <div className="px-4 py-3 border-b border-neutral-800 flex items-center justify-between">
+            <div className="px-4 py-3 border-b border-neutral-800 flex items-center justify-between gap-3">
               <h3 className="text-xs font-mono uppercase tracking-wider text-neutral-400">
                 Revisão de Correspondências Pendentes ({pendingMatches.length})
               </h3>
+              {pendingMatches.some(
+                (item) => (selectedCandidates[item.authorship_id] || item.candidates[0]?.id) != null,
+              ) && (
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void handleBulkApproveMatches()}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-medium disabled:opacity-40 transition-colors"
+                >
+                  {busy === "bulk-approve"
+                    ? "A aprovar todas..."
+                    : `Aprovar todas (${
+                        pendingMatches.filter(
+                          (item) =>
+                            (selectedCandidates[item.authorship_id] || item.candidates[0]?.id) != null,
+                        ).length
+                      })`}
+                </button>
+              )}
             </div>
             <div className="divide-y divide-neutral-800/80">
               {pendingMatches.map((item) => (

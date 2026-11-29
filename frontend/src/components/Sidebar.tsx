@@ -310,13 +310,13 @@ export function Sidebar({
             onNewConversation();
             if (isMobile) onCloseMobile();
           }}
-          className="flex items-center gap-2.5 px-1.5 py-1 rounded-lg hover:bg-white/[0.06] transition-colors"
+          className="flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-white/[0.06] transition-colors"
         >
-          <div className="w-7 h-7 rounded-lg bg-white text-black flex items-center justify-center font-mono font-bold text-[11px] tracking-tight shrink-0">
-            IS
+          <div className="h-7 px-2 rounded-lg bg-white flex items-center justify-center shrink-0">
+            <img src="/isla-gaia.svg" alt="ISLA Gaia" className="h-5 w-auto" />
           </div>
-          <span className="text-[13.5px] font-semibold text-neutral-100 tracking-tight">
-            ISLA AI
+          <span className="text-[12px] font-mono font-semibold text-neutral-300 tracking-tight">
+            AI
           </span>
         </button>
 

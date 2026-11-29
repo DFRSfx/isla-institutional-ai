@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Menu } from "lucide-react";
+import { Menu, SquarePen } from "lucide-react";
 
 import { type ActiveSection, Sidebar } from "@/components/Sidebar";
 import { AdminPage } from "@/pages/AdminPage";
@@ -23,6 +23,7 @@ export function App() {
   const [liveThinking, setLiveThinking] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const loadConversations = useCallback(async () => {
@@ -226,7 +227,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100 flex">
+    <div className="min-h-screen bg-[#212121] text-neutral-100 flex">
       <Sidebar
         user={user}
         activeSection={activeSection}
@@ -237,21 +238,47 @@ export function App() {
         onDeleteConversation={(id) => void handleDeleteConversation(id)}
         onNewConversation={handleNewConversation}
         onLogout={() => void handleLogout()}
+        isOpen={sidebarOpen}
+        onToggleOpen={() => setSidebarOpen((prev) => !prev)}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="lg:hidden h-14 px-4 border-b border-neutral-800/80 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="p-2 -ml-2 text-neutral-300 hover:text-white"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <span className="text-sm font-semibold text-white">ISLA Institutional AI</span>
-          <div className="w-8" />
+        <header className="h-[52px] px-3 sm:px-4 border-b border-white/[0.05] bg-[#212121]/85 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Abrir menu"
+              className="lg:hidden p-2 -ml-1 rounded-lg text-neutral-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 px-2 py-1 rounded-lg">
+              <span className="text-[14px] font-semibold text-neutral-100 tracking-tight">
+                ISLA AI
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06] text-[11px] font-mono text-neutral-400">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                Portal Científico
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {activeSection === "chat" && messages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleNewConversation}
+                title="Novo chat"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-neutral-300 hover:text-white hover:bg-white/[0.06] transition-colors"
+              >
+                <SquarePen className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Novo chat</span>
+              </button>
+            )}
+          </div>
         </header>
 
         {activeSection === "chat" && (

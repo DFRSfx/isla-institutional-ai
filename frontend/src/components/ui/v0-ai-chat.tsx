@@ -124,7 +124,7 @@ export function VercelV0Chat({
       )}
 
       <div className="w-full">
-        <div className="relative bg-neutral-900 rounded-xl border border-neutral-800 shadow-[0_8px_30px_rgb(0,0,0,0.35)] focus-within:border-neutral-700 transition-colors">
+        <div className="relative bg-[#2f2f2f] rounded-3xl border border-white/[0.08] shadow-[0_12px_36px_rgba(0,0,0,0.35)] focus-within:border-white/[0.18] transition-colors">
           <div className="overflow-y-auto">
             <Textarea
               ref={textareaRef}
@@ -137,46 +137,46 @@ export function VercelV0Chat({
               onKeyDown={handleKeyDown}
               placeholder={placeholder}
               className={cn(
-                "w-full px-4 py-3.5",
+                "w-full px-5 pt-4 pb-2",
                 "resize-none",
                 "bg-transparent",
                 "border-none",
-                "text-neutral-100 text-sm leading-relaxed",
+                "text-neutral-100 text-[15px] leading-relaxed",
                 "focus:outline-none",
                 "focus-visible:ring-0 focus-visible:ring-offset-0",
-                "placeholder:text-neutral-500 placeholder:text-sm",
-                compact ? "min-h-[52px]" : "min-h-[68px]"
+                "placeholder:text-neutral-400/80 placeholder:text-[14px]",
+                compact ? "min-h-[48px]" : "min-h-[60px]"
               )}
               style={{ overflow: "hidden" }}
             />
           </div>
 
-          <div className="flex items-center justify-between px-3 pb-3 pt-1">
+          <div className="flex items-center justify-between px-3.5 pb-3 pt-1">
             <div className="flex items-center gap-2">
               {canUploadExcel && onOpenExcelImport && (
                 <button
                   type="button"
                   onClick={onOpenExcelImport}
                   title="Importar ficheiro Excel de docentes"
-                  className="group p-2 hover:bg-neutral-800 rounded-lg transition-colors flex items-center gap-1.5 text-neutral-400 hover:text-white"
+                  className="group px-2.5 py-1.5 hover:bg-white/[0.08] rounded-full transition-colors flex items-center gap-1.5 text-neutral-300 hover:text-white"
                 >
                   <Paperclip className="w-4 h-4" />
                   <span className="text-xs hidden sm:inline">Importar Excel</span>
                 </button>
               )}
               {!canUploadExcel && (
-                <span className="text-[11px] font-mono text-neutral-500 px-2">
+                <span className="text-[11px] text-neutral-400/80 px-2">
                   Enter envia · Shift+Enter nova linha
                 </span>
               )}
             </div>
 
             <div className="flex items-center gap-2">
-              {onNewChat && (
+              {onNewChat && !compact && (
                 <button
                   type="button"
                   onClick={onNewChat}
-                  className="px-2.5 py-1.5 rounded-lg text-xs text-neutral-400 transition-colors border border-dashed border-neutral-700 hover:border-neutral-600 hover:bg-neutral-800 hover:text-neutral-200 flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-full text-xs text-neutral-300 transition-colors border border-white/[0.08] hover:border-white/[0.16] hover:bg-white/[0.06] hover:text-white flex items-center gap-1"
                 >
                   <PlusIcon className="w-3.5 h-3.5" />
                   Nova análise
@@ -187,10 +187,10 @@ export function VercelV0Chat({
                 disabled={!value.trim() || isLoading}
                 onClick={() => void submitMessage()}
                 className={cn(
-                  "px-2 py-1.5 rounded-lg text-sm transition-all border flex items-center justify-center",
+                  "w-8 h-8 rounded-full text-sm transition-all flex items-center justify-center",
                   value.trim() && !isLoading
-                    ? "bg-white text-black border-white hover:bg-neutral-200 cursor-pointer"
-                    : "text-neutral-500 border-neutral-800 bg-neutral-900/50 cursor-not-allowed"
+                    ? "bg-white text-black hover:bg-neutral-200 cursor-pointer shadow-sm"
+                    : "text-neutral-500 bg-white/[0.08] cursor-not-allowed"
                 )}
               >
                 {isLoading ? (
@@ -269,7 +269,7 @@ function ActionButton({ icon, label, onClick }: ActionButtonProps) {
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-2 px-3.5 py-2 bg-neutral-900 hover:bg-neutral-800 rounded-full border border-neutral-800 hover:border-neutral-700 text-neutral-300 hover:text-white transition-colors"
+      className="flex items-center gap-2 px-3.5 py-2 bg-[#2a2a2a] hover:bg-[#333333] rounded-full border border-white/[0.08] hover:border-white/[0.16] text-neutral-300 hover:text-white transition-colors"
     >
       {icon}
       <span className="text-xs font-medium">{label}</span>

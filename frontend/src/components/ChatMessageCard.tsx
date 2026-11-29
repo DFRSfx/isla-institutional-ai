@@ -170,7 +170,7 @@ export function ChatMessageCard({
   if (message.role === "user") {
     return (
       <div className="flex justify-end animate-chat-msg-enter">
-        <div className="max-w-[82%] rounded-2xl bg-neutral-800/90 border border-neutral-700/70 px-4 py-2.5 text-sm text-white leading-relaxed">
+        <div className="max-w-[78%] rounded-3xl bg-[#2f2f2f] border border-white/[0.06] px-4 py-2.5 text-[15px] text-neutral-100 leading-relaxed">
           {message.content}
         </div>
       </div>
@@ -206,8 +206,8 @@ export function ChatMessageCard({
       : null;
 
   return (
-    <div className="flex items-start gap-3 animate-chat-msg-enter">
-      <div className="h-7 w-7 rounded-lg bg-neutral-900 border border-neutral-800 flex items-center justify-center shrink-0 mt-0.5">
+    <div className="flex items-start gap-3.5 animate-chat-msg-enter">
+      <div className="h-7 w-7 rounded-full bg-[#171717] border border-white/[0.1] flex items-center justify-center shrink-0 mt-0.5">
         {message.needs_clarification ? (
           <HelpCircle className="w-3.5 h-3.5 text-amber-400" />
         ) : (

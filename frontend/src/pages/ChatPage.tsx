@@ -56,9 +56,9 @@ export function ChatPage({
 
   if (messages.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center min-h-[calc(100vh-3.5rem)]">
+      <div className="flex-1 flex flex-col items-center justify-center min-h-[calc(100vh-52px)]">
         {error && (
-          <div className="mb-4 max-w-xl rounded-lg border border-red-900/60 bg-red-950/50 px-4 py-2 text-xs text-red-200">
+          <div className="mb-4 max-w-xl rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-2 text-xs text-red-200">
             {error}
           </div>
         )}
@@ -75,8 +75,8 @@ export function ChatPage({
   }
 
   return (
-    <div className="flex-1 flex flex-col h-[calc(100vh-3.5rem)] lg:h-screen">
-      <div className="flex-1 overflow-y-auto px-4 py-6">
+    <div className="flex-1 flex flex-col h-[calc(100vh-52px)]">
+      <div className="flex-1 overflow-y-auto px-4 pt-6 pb-8">
         <div ref={threadRef} className="max-w-3xl mx-auto space-y-6">
           {messages.map((msg) => (
             <ChatMessageCard
@@ -95,7 +95,7 @@ export function ChatPage({
             />
           )}
           {error && (
-            <div className="rounded-lg border border-red-900/60 bg-red-950/50 px-4 py-2.5 text-xs text-red-200">
+            <div className="rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-2.5 text-xs text-red-200">
               {error}
             </div>
           )}
@@ -103,7 +103,7 @@ export function ChatPage({
         </div>
       </div>
 
-      <div className="border-t border-neutral-800/80 bg-neutral-950/95 backdrop-blur">
+      <div className="bg-gradient-to-t from-[#212121] via-[#212121]/95 to-transparent pt-2">
         <VercelV0Chat
           compact
           onSend={onSendMessage}

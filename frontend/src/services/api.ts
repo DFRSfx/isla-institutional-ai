@@ -72,7 +72,7 @@ export const api = {
   sendChatMessage(
     message: string,
     conversationId?: string | null,
-    modelTier: ModelTier = "balanced",
+    modelTier: ModelTier = "fast",
   ): Promise<ChatResponse> {
     return request<ChatResponse>("/api/v1/chat", {
       method: "POST",
@@ -108,7 +108,7 @@ export const api = {
         thinking_text?: string | null;
       }) => void;
     },
-    modelTier: ModelTier = "balanced",
+    modelTier: ModelTier = "fast",
   ): Promise<void> {
     const res = await fetch("/api/v1/chat/stream", {
       method: "POST",

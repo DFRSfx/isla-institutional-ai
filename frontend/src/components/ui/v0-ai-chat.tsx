@@ -104,13 +104,13 @@ const MODEL_OPTIONS: Array<{
     id: "fast",
     label: "Rápido",
     modelLabel: "Qwen 2.5 7B",
-    hint: "100% GPU · ~17s média",
+    hint: "Padrão · 100% GPU · ~5–17s",
   },
   {
     id: "balanced",
     label: "Médio",
     modelLabel: "Qwen 3.5 9B",
-    hint: "Recomendado · 3/3 precisão · ~24s",
+    hint: "Equilíbrio · 3/3 precisão · ~24s",
   },
   {
     id: "accurate",
@@ -132,7 +132,7 @@ export function VercelV0Chat({
   compact = false,
   placeholder,
   userRole,
-  modelTier = "balanced",
+  modelTier = "fast",
   onChangeModelTier,
 }: VercelV0ChatProps) {
   const [value, setValue] = useState("");
@@ -149,7 +149,7 @@ export function VercelV0Chat({
   const isMultiLineRef = useRef(false);
   const collapseAtLengthRef = useRef<number | null>(null);
 
-  const currentModel = MODEL_OPTIONS.find((m) => m.id === modelTier) ?? MODEL_OPTIONS[1];
+  const currentModel = MODEL_OPTIONS.find((m) => m.id === modelTier) ?? MODEL_OPTIONS[0];
 
   const isExpanded = isMultiLine || forceExpanded;
 

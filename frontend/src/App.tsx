@@ -23,7 +23,7 @@ export function App() {
   const [liveThinking, setLiveThinking] = useState("");
   const [isSending, setIsSending] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
-  const [modelTier, setModelTier] = useState<ModelTier>("balanced");
+  const [modelTier, setModelTier] = useState<ModelTier>("fast");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
 

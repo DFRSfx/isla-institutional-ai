@@ -370,6 +370,7 @@ def execute_registered_tool(
             "quartile_distribution": data["quartile_distribution"],
             "top_researchers": compact_top_researchers,
             "top_students": compact_top_students,
+            "top_researchers_restricted": bool(data.get("top_researchers_restricted", False)),
             "top_cited_publications": compact_top_cited,
             "year_comparison": data["year_comparison"],
             "data_quality": compact_quality,

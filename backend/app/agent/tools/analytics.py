@@ -569,6 +569,7 @@ def get_scientific_production_report_data(
         "top_researchers": top_researchers,
         "top_students": top_students,
         "top_unknown_category": top_unknown_category,
+        "top_researchers_restricted": not allow_internal_all,
         "year_comparison": year_comparison,
         "publications": [_serialize_pub_row(p, ctx) for p in scoped_pubs],
         "researchers": [_format_researcher_for_user(r, ctx) for r in visible_researchers],

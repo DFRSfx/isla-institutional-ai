@@ -1488,16 +1488,23 @@ class AgentOrchestrator:
                     "reproducibility_id": data["reproducibility_id"],
                 }
             )
-            analytics_summary = {
-                "kpis": data["kpis"],
-                "status_distribution": data["status_distribution"],
-                "annual_evolution": data["annual_evolution"],
-                "top_researchers": data["top_researchers"],
-                "top_students": data["top_students"],
-                "year_comparison": data["year_comparison"],
-                "data_quality": data["data_quality"],
-                "reproducibility_id": data["reproducibility_id"],
-            }
+            is_ranking_only = (
+                _is_individual_ranking_query(normalize_text(message_text)) and not plan.wants_reports
+            )
+            analytics_summary = (
+                None
+                if is_ranking_only
+                else {
+                    "kpis": data["kpis"],
+                    "status_distribution": data["status_distribution"],
+                    "annual_evolution": data["annual_evolution"],
+                    "top_researchers": data["top_researchers"],
+                    "top_students": data["top_students"],
+                    "year_comparison": data["year_comparison"],
+                    "data_quality": data["data_quality"],
+                    "reproducibility_id": data["reproducibility_id"],
+                }
+            )
             scope_title = (
                 f"Produção Científica da {plan.school_code}"
                 if plan.school_code
@@ -1523,6 +1530,7 @@ class AgentOrchestrator:
                 heading=scope_title,
                 data=data,
                 report_bundle=report_bundle,
+                ranking_only=is_ranking_only,
             )
 
         assistant_msg = Message(
@@ -1572,6 +1580,7 @@ class AgentOrchestrator:
         heading: str,
         data: dict[str, Any],
         report_bundle: dict[str, Any] | None,
+        ranking_only: bool = False,
     ) -> str:
         kpis = data["kpis"]
         annual = data["annual_evolution"]
@@ -1579,7 +1588,23 @@ class AgentOrchestrator:
         comparison = data.get("year_comparison")
         quality = data["data_quality"]
 
-        lines: list[str] = [
+        if ranking_only and top_res:
+            leader = top_res[0]
+            leader_school = f" ({leader['school_code']})" if leader.get("school_code") else ""
+            lines = [
+                f"O investigador com mais publicações é **{leader['name']}**{leader_school}, com **{leader['publications']} publicações** registadas ({leader['citations']} citações).",
+                "",
+                "### Top 5 Docentes Mais Produtivos",
+            ]
+            for idx, r in enumerate(top_res[:5], start=1):
+                sch = f" ({r['school_code']})" if r.get("school_code") else ""
+                lines.append(
+                    f"- **{idx}. {r['name']}**{sch} — **{r['publications']} publicações** | Scopus: {r['scopus']} | WoS: {r['wos']} | Q1: {r['q1']} | Citações: {r['citations']}"
+                )
+            lines.append(f"\n*ID de reprodutibilidade: `{data['reproducibility_id']}`*")
+            return "\n".join(lines)
+
+        lines = [
             f"### {heading}",
             f"- **Total de publicações**: {kpis['publications']}",
             f"- **Indexadas Scopus**: {kpis['scopus']} ({kpis['scopus_pct']}%) | **Web of Science**: {kpis['wos']} ({kpis['wos_pct']}%)",

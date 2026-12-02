@@ -21,6 +21,7 @@ from app.agent.tools import (
     get_scientific_production_report_data,
 )
 from app.core.config import Settings, get_settings
+from app.core.permissions import can_view_all_researchers
 from app.models.conversation import Conversation, Message
 from app.models.user import User
 from app.services.audit import record_audit_log
@@ -44,6 +45,40 @@ CV_PATTERN = re.compile(r"\b[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}\b", re.IGNORECAS
 EMAIL_PATTERN = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b", re.IGNORECASE)
 YEAR_PATTERN = re.compile(r"\b(20\d{2})\b")
 SCHOOL_PATTERN = re.compile(r"\b(EST|ESG)\b", re.IGNORECASE)
+
+
+def _is_individual_ranking_query(norm_text: str) -> bool:
+    if any(tok in norm_text for tok in ("relatorio", "pdf", "excel")):
+        return False
+    ranking_phrases = (
+        "investigador com mais",
+        "docente com mais",
+        "professor com mais",
+        "autor com mais",
+        "quem tem mais publicac",
+        "quem publicou mais",
+        "ranking de docentes",
+        "ranking de investigadores",
+        "melhor investigador",
+        "investigador mais produtivo",
+        "docente mais produtivo",
+    )
+    return any(p in norm_text for p in ranking_phrases)
+
+
+def _rbac_ranking_denial(ctx: ToolContext, message_text: str) -> tuple[str, list[dict[str, Any]]] | None:
+    if can_view_all_researchers(ctx.user.role):
+        return None
+    if not _is_individual_ranking_query(normalize_text(message_text)):
+        return None
+    sources = get_data_sources_status(ctx)["sources"]
+    msg = (
+        "Não tens permissão para consultar rankings nominais individuais de docentes ou "
+        "investigadores com o teu perfil atual. Apenas utilizadores com perfil de Direção ou "
+        "Administrador têm acesso a rankings individuais; podes consultar métricas agregadas por "
+        "escola ou da instituição."
+    )
+    return msg, sources
 
 
 def _extract_last_scope(messages: list[Message]) -> dict[str, Any]:
@@ -394,6 +429,19 @@ class AgentOrchestrator:
         user_message: str,
         reference_year: int | None,
     ) -> tuple[str, bool, list[str], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None, dict[str, Any] | None]:
+        denial = _rbac_ranking_denial(ctx, user_message)
+        if denial is not None:
+            denial_msg, denial_sources = denial
+            return (
+                denial_msg + _format_sources_footer(denial_sources),
+                False,
+                ["Verificação RBAC -> acesso a rankings individuais bloqueado"],
+                [{"tool": "rbac_ranking_guard", "access_denied": False}],
+                denial_sources,
+                None,
+                None,
+            )
+
         settings = get_settings()
         ref_year = reference_year or datetime.now(UTC).year
 
@@ -894,7 +942,12 @@ class AgentOrchestrator:
 
             max_steps = max(1, min(settings.llm_max_tool_steps, 8))
             try:
-                for step_idx in range(max_steps):
+                denial = _rbac_ranking_denial(ctx, message_text)
+                if denial is not None:
+                    direct_answer, sources = denial
+                    plan_steps = ["Verificação RBAC -> acesso a rankings individuais bloqueado"]
+                    tool_calls_meta = [{"tool": "rbac_ranking_guard", "access_denied": False}]
+                for step_idx in range(max_steps if denial is None else 0):
                     response = self.llm_client.chat_completion(
                         messages=llm_messages,
                         tools=OPENAI_TOOL_SCHEMAS,

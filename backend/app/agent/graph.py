@@ -1622,8 +1622,14 @@ class AgentOrchestrator:
             for idx, p in enumerate(top_cited[:5], start=1):
                 yr = f" ({p['year']})" if p.get("year") else ""
                 quart = f" · {p['quartile']}" if p.get("quartile") else ""
-                authors_list = [a for a in (p.get("authors") or []) if a]
-                authors_str = f" — {', '.join(authors_list[:3])}" if authors_list else ""
+                raw_authors = p.get("authors")
+                if isinstance(raw_authors, str) and raw_authors.strip():
+                    authors_str = f" — {raw_authors.strip()}"
+                elif isinstance(raw_authors, list):
+                    authors_list = [str(a) for a in raw_authors if a]
+                    authors_str = f" — {', '.join(authors_list[:3])}" if authors_list else ""
+                else:
+                    authors_str = ""
                 lines.append(
                     f"- **{idx}. {p['title']}**{yr} — **{p['citations_count']} citações**{quart}{authors_str}"
                 )

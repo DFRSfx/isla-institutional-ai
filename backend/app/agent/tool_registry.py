@@ -8,6 +8,7 @@ from app.agent.tools import (
     find_researcher,
     get_data_sources_status,
     get_scientific_production_report_data,
+    query_publications_analytics,
 )
 from app.services.report_generator import ReportGeneratorService
 from app.services.semantic_search import EmbeddingClientError, search_publications_semantic
@@ -136,6 +137,67 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                 },
                 "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "query_publications_analytics",
+            "description": (
+                "Consulta analítica flexível em SQL sobre publicações e investigadores com filtros "
+                "e agrupamento dinâmico (`group_by`: year, school, quartile, type, journal, researcher, "
+                "publication). Ideal para perguntas específicas sem precisar de relatório completo "
+                "(ex.: revistas com mais Q1, tipos de publicação, top artigos citados, Open Access por ano)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "group_by": {
+                        "type": "string",
+                        "enum": ["year", "school", "quartile", "type", "journal", "researcher", "publication"],
+                        "description": "Dimensão de agrupamento ou listagem.",
+                    },
+                    "order_by": {
+                        "type": "string",
+                        "enum": ["publications", "citations", "year"],
+                        "description": "Critério de ordenação descendente (padrão: publications).",
+                    },
+                    "school_code": {
+                        "type": ["string", "null"],
+                        "description": "Filtro opcional por escola ('EST' ou 'ESG').",
+                    },
+                    "year_from": {
+                        "type": ["integer", "null"],
+                        "description": "Ano inicial opcional (inclusivo).",
+                    },
+                    "year_to": {
+                        "type": ["integer", "null"],
+                        "description": "Ano final opcional (inclusivo).",
+                    },
+                    "quartile": {
+                        "type": ["string", "null"],
+                        "description": "Filtro opcional por quartil ('Q1', 'Q2', 'Q3', 'Q4').",
+                    },
+                    "only_scopus": {
+                        "type": "boolean",
+                        "description": "Se true, filtra apenas publicações indexadas na Scopus.",
+                    },
+                    "only_wos": {
+                        "type": "boolean",
+                        "description": "Se true, filtra apenas publicações indexadas na Web of Science.",
+                    },
+                    "only_open_access": {
+                        "type": "boolean",
+                        "description": "Se true, filtra apenas publicações em Acesso Aberto.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Número máximo de resultados (1 a 25, padrão 10).",
+                    },
+                },
+                "required": ["group_by"],
                 "additionalProperties": False,
             },
         },
@@ -432,6 +494,52 @@ def execute_registered_tool(
                 "tool": name,
                 "query": query,
                 "matches": len(res.get("matches", [])),
+            },
+        )
+
+    if name == "query_publications_analytics":
+        group_by = str(arguments.get("group_by") or "publication")
+        if group_by not in {"year", "school", "quartile", "type", "journal", "researcher", "publication"}:
+            group_by = "publication"
+        order_by = str(arguments.get("order_by") or "publications")
+        if order_by not in {"publications", "citations", "year"}:
+            order_by = "publications"
+        school_code = arguments.get("school_code")
+        year_from = arguments.get("year_from")
+        year_to = arguments.get("year_to")
+        quartile = arguments.get("quartile")
+        limit = arguments.get("limit", 10)
+        res = query_publications_analytics(
+            ctx,
+            group_by=group_by,  # type: ignore[arg-type]
+            order_by=order_by,  # type: ignore[arg-type]
+            school_code=str(school_code) if school_code else None,
+            year_from=int(year_from) if year_from is not None else None,
+            year_to=int(year_to) if year_to is not None else None,
+            quartile=str(quartile) if quartile else None,
+            only_scopus=bool(arguments.get("only_scopus", False)),
+            only_wos=bool(arguments.get("only_wos", False)),
+            only_open_access=bool(arguments.get("only_open_access", False)),
+            limit=int(limit) if limit is not None else 10,
+            reference_year=reference_year,
+        )
+        if res.get("access_denied"):
+            return ToolExecutionOutput(
+                tool_name=name,
+                llm_payload=res,
+                sources=res.get("sources", []),
+                audit_meta={"tool": name, "access_denied": True, "group_by": group_by},
+            )
+        return ToolExecutionOutput(
+            tool_name=name,
+            llm_payload=res,
+            sources=res.get("sources", []),
+            audit_meta={
+                "tool": name,
+                "group_by": group_by,
+                "order_by": order_by,
+                "rows": len(res.get("rows", [])),
+                "reproducibility_id": res.get("reproducibility_id"),
             },
         )
 

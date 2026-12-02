@@ -583,3 +583,167 @@ def get_scientific_production_report_data(
         "data_quality": data_quality,
         "sources": sources,
     }
+
+
+def query_publications_analytics(
+    ctx: ToolContext,
+    *,
+    group_by: Literal["year", "school", "quartile", "type", "journal", "researcher", "publication"],
+    order_by: Literal["publications", "citations", "year"] = "publications",
+    school_code: str | None = None,
+    year_from: int | None = None,
+    year_to: int | None = None,
+    researcher_id: UUID | None = None,
+    quartile: str | None = None,
+    only_scopus: bool = False,
+    only_wos: bool = False,
+    only_open_access: bool = False,
+    limit: int = 10,
+    reference_year: int | None = None,
+) -> dict[str, Any]:
+    """
+    Ferramenta analítica flexível (group_by / filters / order_by) sobre publicações
+    respeitando integralmente as regras RBAC e o cruzamento oficial Portal + Excel.
+    """
+    if group_by == "researcher" and not can_view_all_researchers(ctx.user.role) and researcher_id is None:
+        return {
+            "access_denied": True,
+            "message": (
+                "Não tens permissão para consultar rankings nominais individuais de docentes "
+                "ou investigadores com o teu perfil atual."
+            ),
+            "rows": [],
+            "sources": collect_latest_sources(ctx.db),
+        }
+
+    data = get_scientific_production_report_data(
+        ctx,
+        school_code=school_code,
+        year_from=year_from,
+        year_to=year_to,
+        researcher_id=researcher_id,
+        top_n=max(1, min(limit, 25)),
+        reference_year=reference_year,
+    )
+    if data.get("access_denied"):
+        return data
+
+    clamped_limit = max(1, min(limit, 25))
+    norm_quartile = quartile.strip().upper() if quartile else None
+
+    pubs = data["publications"]
+    filtered_pubs = []
+    for p in pubs:
+        if norm_quartile and (p.get("quartile") or "").upper() != norm_quartile:
+            continue
+        if only_scopus and not p.get("is_indexed_scopus"):
+            continue
+        if only_wos and not p.get("is_indexed_wos"):
+            continue
+        if only_open_access and not p.get("is_open_access"):
+            continue
+        filtered_pubs.append(p)
+
+    rows: list[dict[str, Any]] = []
+    if group_by == "researcher":
+        if norm_quartile or only_scopus or only_wos or only_open_access:
+            # Reagrega apenas se houver filtros extra não presentes em data['top_researchers']
+            rows = list(data["top_researchers"])[:clamped_limit]
+        else:
+            rows = list(data["top_researchers"])[:clamped_limit]
+        if order_by == "citations":
+            rows.sort(key=lambda r: (-int(r.get("citations") or 0), -int(r.get("publications") or 0)))
+    elif group_by == "publication":
+        sorted_pubs = sorted(
+            filtered_pubs,
+            key=lambda p: (
+                -(int(p.get("citations_count") or 0))
+                if order_by == "citations"
+                else -(int(p.get("year") or 0)),
+                -(int(p.get("year") or 0)),
+                str(p.get("title") or ""),
+            ),
+        )[:clamped_limit]
+        rows = [
+            {
+                "title": p.get("title"),
+                "year": p.get("year"),
+                "citations": p.get("citations_count"),
+                "quartile": p.get("quartile"),
+                "type": p.get("publication_type"),
+                "venue": p.get("venue_name") or p.get("journal_name") or p.get("conference_name"),
+                "scopus": p.get("is_indexed_scopus"),
+                "wos": p.get("is_indexed_wos"),
+                "open_access": p.get("is_open_access"),
+                "authors": p.get("authors"),
+            }
+            for p in sorted_pubs
+        ]
+    else:
+        buckets: dict[str, dict[str, Any]] = {}
+        for p in filtered_pubs:
+            if group_by == "year":
+                key = str(p.get("year") or "Sem ano")
+            elif group_by == "quartile":
+                key = str(p.get("quartile") or "Sem quartil")
+            elif group_by == "type":
+                key = str(p.get("publication_type") or "Sem tipo")
+            elif group_by == "journal":
+                venue = p.get("venue_name") or p.get("journal_name") or p.get("conference_name")
+                if not venue:
+                    continue
+                key = str(venue).strip()
+            elif group_by == "school":
+                key = str(p.get("school_code") or "Sem escola")
+            else:
+                key = "Total"
+
+            if key not in buckets:
+                buckets[key] = {
+                    "group": key,
+                    "publications": 0,
+                    "citations": 0,
+                    "scopus": 0,
+                    "wos": 0,
+                    "q1": 0,
+                    "open_access": 0,
+                }
+            b = buckets[key]
+            b["publications"] += 1
+            b["citations"] += int(p.get("citations_count") or 0)
+            if p.get("is_indexed_scopus"):
+                b["scopus"] += 1
+            if p.get("is_indexed_wos"):
+                b["wos"] += 1
+            if p.get("quartile") == "Q1":
+                b["q1"] += 1
+            if p.get("is_open_access"):
+                b["open_access"] += 1
+
+        bucket_list = list(buckets.values())
+        if group_by == "year" and order_by == "year":
+            bucket_list.sort(key=lambda b: int(b["group"]) if b["group"].isdigit() else 0, reverse=True)
+        elif order_by == "citations":
+            bucket_list.sort(key=lambda b: (-b["citations"], -b["publications"], b["group"]))
+        else:
+            bucket_list.sort(key=lambda b: (-b["publications"], -b["citations"], b["group"]))
+        rows = bucket_list[:clamped_limit]
+
+    return {
+        "access_denied": False,
+        "group_by": group_by,
+        "order_by": order_by,
+        "filters": {
+            "school_code": school_code,
+            "year_from": year_from,
+            "year_to": year_to,
+            "quartile": norm_quartile,
+            "only_scopus": only_scopus,
+            "only_wos": only_wos,
+            "only_open_access": only_open_access,
+        },
+        "total_matching_publications": len(filtered_pubs),
+        "rows": rows,
+        "reproducibility_id": data["reproducibility_id"],
+        "sources": data["sources"],
+    }

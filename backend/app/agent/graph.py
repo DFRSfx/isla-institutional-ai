@@ -248,10 +248,11 @@ def build_execution_plan(
     cv_match = CV_PATTERN.search(user_message)
     email_match = EMAIL_PATTERN.search(user_message)
     school_match = SCHOOL_PATTERN.search(user_message)
-    name_hint = _extract_researcher_name_hint(user_message)
+    is_ranking_query = _is_individual_ranking_query(norm)
+    name_hint = None if is_ranking_query else _extract_researcher_name_hint(user_message)
     year_from, year_to, compare_years = _extract_timeframe(norm, reference_year=ref_year)
 
-    is_institutional_wide = any(
+    is_institutional_wide = is_ranking_query or any(
         kw in norm for kw in ("institucional", "isla", "todas as escolas", "global")
     )
     is_own_request = any(

@@ -255,7 +255,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#212121] text-neutral-100 flex">
+    <div className="h-screen overflow-hidden bg-[#212121] text-neutral-100 flex">
       <Sidebar
         user={user}
         activeSection={activeSection}
@@ -273,7 +273,7 @@ export function App() {
         onCloseMobile={() => setMobileOpen(false)}
       />
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <header className="h-[52px] px-3 sm:px-4 border-b border-white/[0.05] bg-[#212121]/85 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <button
@@ -330,10 +330,16 @@ export function App() {
           />
         )}
 
-        {activeSection === "reports" && <ReportsPage />}
+        {activeSection === "reports" && (
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            <ReportsPage />
+          </div>
+        )}
 
         {(activeSection === "admin" || activeSection === "audit") && (
-          <AdminPage user={user} mode={activeSection} />
+          <div className="flex-1 min-h-0 overflow-y-auto">
+            <AdminPage user={user} mode={activeSection} />
+          </div>
         )}
       </div>
     </div>

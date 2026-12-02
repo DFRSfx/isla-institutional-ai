@@ -60,7 +60,7 @@ export function ChatPage({
 
   if (messages.length === 0) {
     return (
-      <div className="flex-1 flex flex-col items-center justify-center min-h-[calc(100vh-52px)]">
+      <div className="flex-1 min-h-0 flex flex-col items-center justify-center overflow-y-auto">
         {error && (
           <div className="mb-4 max-w-xl rounded-xl border border-red-900/60 bg-red-950/50 px-4 py-2 text-xs text-red-200">
             {error}
@@ -81,8 +81,8 @@ export function ChatPage({
   }
 
   return (
-    <div className="flex-1 flex flex-col h-[calc(100vh-52px)]">
-      <div className="flex-1 overflow-y-auto px-4 pt-6 pb-8">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 pt-6 pb-8">
         <div ref={threadRef} className="max-w-3xl mx-auto space-y-6">
           {messages.map((msg) => (
             <ChatMessageCard
@@ -109,7 +109,7 @@ export function ChatPage({
         </div>
       </div>
 
-      <div className="bg-gradient-to-t from-[#212121] via-[#212121]/95 to-transparent pt-2">
+      <div className="shrink-0 bg-gradient-to-t from-[#212121] via-[#212121]/95 to-transparent pt-2">
         <VercelV0Chat
           compact
           onSend={onSendMessage}

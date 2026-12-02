@@ -66,6 +66,21 @@ def _is_individual_ranking_query(norm_text: str) -> bool:
     return any(p in norm_text for p in ranking_phrases)
 
 
+def _is_top_cited_query(norm_text: str) -> bool:
+    if any(tok in norm_text for tok in ("relatorio", "pdf", "excel")):
+        return False
+    cited_phrases = (
+        "mais citac",
+        "mais citado",
+        "mais citada",
+        "mais citados",
+        "mais citadas",
+        "artigo com mais",
+        "publicacao com mais",
+    )
+    return any(p in norm_text for p in cited_phrases)
+
+
 def _rbac_ranking_denial(ctx: ToolContext, message_text: str) -> tuple[str, list[dict[str, Any]]] | None:
     if can_view_all_researchers(ctx.user.role):
         return None
@@ -249,10 +264,15 @@ def build_execution_plan(
     email_match = EMAIL_PATTERN.search(user_message)
     school_match = SCHOOL_PATTERN.search(user_message)
     is_ranking_query = _is_individual_ranking_query(norm)
-    name_hint = None if is_ranking_query else _extract_researcher_name_hint(user_message)
+    is_top_cited_query = _is_top_cited_query(norm)
+    name_hint = (
+        None
+        if (is_ranking_query or is_top_cited_query)
+        else _extract_researcher_name_hint(user_message)
+    )
     year_from, year_to, compare_years = _extract_timeframe(norm, reference_year=ref_year)
 
-    is_institutional_wide = is_ranking_query or any(
+    is_institutional_wide = is_ranking_query or is_top_cited_query or any(
         kw in norm for kw in ("institucional", "isla", "todas as escolas", "global")
     )
     is_own_request = any(
@@ -1488,12 +1508,12 @@ class AgentOrchestrator:
                     "reproducibility_id": data["reproducibility_id"],
                 }
             )
-            is_ranking_only = (
-                _is_individual_ranking_query(normalize_text(message_text)) and not plan.wants_reports
-            )
+            norm_msg = normalize_text(message_text)
+            is_ranking_only = _is_individual_ranking_query(norm_msg) and not plan.wants_reports
+            is_top_cited_only = _is_top_cited_query(norm_msg) and not plan.wants_reports
             analytics_summary = (
                 None
-                if is_ranking_only
+                if (is_ranking_only or is_top_cited_only)
                 else {
                     "kpis": data["kpis"],
                     "status_distribution": data["status_distribution"],
@@ -1531,6 +1551,7 @@ class AgentOrchestrator:
                 data=data,
                 report_bundle=report_bundle,
                 ranking_only=is_ranking_only,
+                top_cited_only=is_top_cited_only,
             )
 
         assistant_msg = Message(
@@ -1581,12 +1602,33 @@ class AgentOrchestrator:
         data: dict[str, Any],
         report_bundle: dict[str, Any] | None,
         ranking_only: bool = False,
+        top_cited_only: bool = False,
     ) -> str:
         kpis = data["kpis"]
         annual = data["annual_evolution"]
         top_res = data["top_researchers"]
+        top_cited = data.get("top_cited_publications") or []
         comparison = data.get("year_comparison")
         quality = data["data_quality"]
+
+        if top_cited_only and top_cited:
+            leader = top_cited[0]
+            leader_year = f" ({leader['year']})" if leader.get("year") else ""
+            lines = [
+                f"A publicação com mais citações é **\"{leader['title']}\"**{leader_year}, com **{leader['citations_count']} citações**.",
+                "",
+                "### Top 5 Publicações Mais Citadas",
+            ]
+            for idx, p in enumerate(top_cited[:5], start=1):
+                yr = f" ({p['year']})" if p.get("year") else ""
+                quart = f" · {p['quartile']}" if p.get("quartile") else ""
+                authors_list = [a for a in (p.get("authors") or []) if a]
+                authors_str = f" — {', '.join(authors_list[:3])}" if authors_list else ""
+                lines.append(
+                    f"- **{idx}. {p['title']}**{yr} — **{p['citations_count']} citações**{quart}{authors_str}"
+                )
+            lines.append(f"\n*ID de reprodutibilidade: `{data['reproducibility_id']}`*")
+            return "\n".join(lines)
 
         if ranking_only and top_res:
             leader = top_res[0]

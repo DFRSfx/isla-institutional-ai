@@ -346,21 +346,24 @@ def execute_registered_tool(
             for k, v in dq.items()
             if (isinstance(v, int) and v > 0) or (k == "notes" and v)
         }
-        compact_top_cited: list[dict[str, Any]] = []
-        if researcher_uuid is not None:
-            cited_pubs = [
-                p for p in data.get("publications", []) if int(p.get("citations_count") or 0) > 0
-            ]
-            cited_pubs.sort(key=lambda p: int(p.get("citations_count") or 0), reverse=True)
-            compact_top_cited = [
-                {
-                    "title": p.get("title"),
-                    "year": p.get("year"),
-                    "citations": p.get("citations_count"),
-                    "venue": p.get("venue_name") or p.get("journal_name") or p.get("conference_name"),
-                }
-                for p in cited_pubs[:5]
-            ]
+        top_cited_source = data.get("top_cited_publications") or []
+        if not top_cited_source and researcher_uuid is not None:
+            top_cited_source = sorted(
+                [p for p in data.get("publications", []) if int(p.get("citations_count") or 0) > 0],
+                key=lambda p: int(p.get("citations_count") or 0),
+                reverse=True,
+            )[:5]
+        compact_top_cited = [
+            {
+                "title": p.get("title"),
+                "year": p.get("year"),
+                "citations": p.get("citations_count"),
+                "quartile": p.get("quartile"),
+                "venue": p.get("venue_name") or p.get("journal_name") or p.get("conference_name"),
+                "authors": p.get("authors") or [],
+            }
+            for p in top_cited_source[:5]
+        ]
         minimized_llm_payload = {
             "scope": data["scope"],
             "reproducibility_id": data["reproducibility_id"],

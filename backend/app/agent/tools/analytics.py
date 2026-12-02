@@ -558,6 +558,12 @@ def get_scientific_production_report_data(
         else [r for r in scoped_researchers if r.id == ctx.user.researcher_id]
     )
 
+    cited_pubs_sorted = sorted(
+        (p for p in scoped_pubs if p.citations_count > 0),
+        key=lambda p: (-p.citations_count, -(p.year or 0), p.title or ""),
+    )[:5]
+    top_cited_publications = [_serialize_pub_row(p, ctx) for p in cited_pubs_sorted]
+
     return {
         "access_denied": False,
         "scope": scope,
@@ -570,6 +576,7 @@ def get_scientific_production_report_data(
         "top_students": top_students,
         "top_unknown_category": top_unknown_category,
         "top_researchers_restricted": not allow_internal_all,
+        "top_cited_publications": top_cited_publications,
         "year_comparison": year_comparison,
         "publications": [_serialize_pub_row(p, ctx) for p in scoped_pubs],
         "researchers": [_format_researcher_for_user(r, ctx) for r in visible_researchers],

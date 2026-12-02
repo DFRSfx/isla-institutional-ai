@@ -146,6 +146,8 @@ export function VercelV0Chat({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const plusMenuRef = useRef<HTMLDivElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
+  const isMultiLineRef = useRef(false);
+  const collapseAtLengthRef = useRef<number | null>(null);
 
   const currentModel = MODEL_OPTIONS.find((m) => m.id === modelTier) ?? MODEL_OPTIONS[1];
 
@@ -157,6 +159,8 @@ export function VercelV0Chat({
 
     if (reset || !nextValue) {
       textarea.style.height = `${SINGLE_LINE_HEIGHT}px`;
+      collapseAtLengthRef.current = null;
+      isMultiLineRef.current = false;
       setIsMultiLine(false);
       return;
     }
@@ -164,14 +168,35 @@ export function VercelV0Chat({
     textarea.style.height = `${SINGLE_LINE_HEIGHT}px`;
     const scrollH = textarea.scrollHeight;
     const hasNewline = nextValue.includes("\n");
-    const multi = hasNewline || scrollH > SINGLE_LINE_HEIGHT + 8;
+    const wrapped = scrollH > SINGLE_LINE_HEIGHT + 8;
+
+    let nextMulti = isMultiLineRef.current;
+    if (!isMultiLineRef.current) {
+      if (hasNewline || wrapped) {
+        collapseAtLengthRef.current = hasNewline ? null : Math.max(0, nextValue.length - 6);
+        nextMulti = true;
+      }
+    } else if (!hasNewline) {
+      if (collapseAtLengthRef.current === null && !wrapped) {
+        nextMulti = false;
+      } else if (
+        collapseAtLengthRef.current !== null &&
+        nextValue.length <= collapseAtLengthRef.current
+      ) {
+        collapseAtLengthRef.current = null;
+        nextMulti = false;
+      }
+    }
 
     const clamped = Math.max(
       SINGLE_LINE_HEIGHT,
       Math.min(scrollH, MAX_TEXTAREA_HEIGHT),
     );
     textarea.style.height = `${clamped}px`;
-    setIsMultiLine(multi);
+    if (nextMulti !== isMultiLineRef.current) {
+      isMultiLineRef.current = nextMulti;
+      setIsMultiLine(nextMulti);
+    }
   }, []);
 
   useEffect(() => {

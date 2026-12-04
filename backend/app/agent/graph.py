@@ -459,6 +459,10 @@ def build_execution_plan(
                 "sem id ciencia vitae",
                 "nao tem id ciencia",
                 "sem ciencia vitae",
+                "indice h",
+                "h-index",
+                "h index",
+                "google scholar",
             )
         )
     )
@@ -1530,15 +1534,24 @@ class AgentOrchestrator:
             norm_msg = normalize_text(message_text)
             deg_filter = "D" if ("doutoramento" in norm_msg or "phd" in norm_msg) else None
             miss_filter: str | None = None
-            if "scopus" in norm_msg:
+            if "scopus" in norm_msg and ("sem " in norm_msg or "nao tem" in norm_msg):
                 miss_filter = "scopus_id"
-            elif "ciencia vitae" in norm_msg or "ciencia" in norm_msg:
+            elif "ciencia" in norm_msg and ("sem " in norm_msg or "nao tem" in norm_msg):
                 miss_filter = "ciencia_vitae_id"
+            order_dir = "name"
+            if "indice h" in norm_msg or "h-index" in norm_msg or "h index" in norm_msg:
+                if "scopus" in norm_msg:
+                    order_dir = "scopus_h_index"
+                elif "wos" in norm_msg:
+                    order_dir = "wos_h_index"
+                else:
+                    order_dir = "scholar_h_index"
             dir_res = query_researchers_directory(
                 ctx,
                 school_code=plan.school_code,
                 degree_code=deg_filter,
                 missing_field=miss_filter,  # type: ignore[arg-type]
+                order_by=order_dir,  # type: ignore[arg-type]
                 limit=25,
             )
             sources = dir_res["sources"]

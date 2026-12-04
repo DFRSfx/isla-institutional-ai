@@ -58,6 +58,9 @@ def _is_individual_ranking_query(norm_text: str) -> bool:
         "autor com mais",
         "quem tem mais publicac",
         "quem publicou mais",
+        "que mais publicou",
+        "que publicou mais",
+        "mais publicou",
         "ranking de docentes",
         "ranking de investigadores",
         "melhor investigador",
@@ -178,6 +181,8 @@ _TRAILING_STOPWORDS = frozenset(
         "seu",
         "publicacoes",
         "publicacao",
+        "publicados",
+        "publicadas",
         "artigos",
         "citacoes",
         "dados",
@@ -210,7 +215,7 @@ _TRAILING_STOPWORDS = frozenset(
 def _clean_extracted_name(raw_candidate: str) -> str | None:
     # Corta antes de conjunções de frase como "e as suas", "e os seus", "sobre", etc.
     clause_cut = re.split(
-        r"\s+(?:e\s+(?:as|os|a|o|suas?|seus?|quant[ao]s?)|sobre|com|sem|para|que|onde|como|desde|entre|nos|nas|em)\b",
+        r"\s+(?:e\s+(?:as|os|a|o|suas?|seus?|quant[ao]s?)|sobre|com|sem|para|que|onde|como|desde|entre|nos|nas|em|publicad[oa]s?)\b",
         raw_candidate,
         maxsplit=1,
         flags=re.IGNORECASE,
@@ -223,7 +228,12 @@ def _clean_extracted_name(raw_candidate: str) -> str | None:
     candidate = " ".join(tokens).strip()
     if len(candidate) < 2:
         return None
-    if normalize_text(candidate) in {"est", "esg", "isla", "mais produtivos", "docentes", "investigadores"}:
+    norm_cand = normalize_text(candidate)
+    if norm_cand in {"est", "esg", "isla", "mais produtivos", "docentes", "investigadores"}:
+        return None
+    if norm_cand.startswith(("que ", "mais ", "isla ", "est ", "esg ")) or any(
+        bad in norm_cand for bad in ("mais public", "mais citad", "melhor", "investigam")
+    ):
         return None
     return candidate
 
@@ -231,7 +241,7 @@ def _clean_extracted_name(raw_candidate: str) -> str | None:
 def _extract_researcher_name_hint(raw_text: str) -> str | None:
     patterns = [
         r"(?:docente|investigador(?:a)?|profess?o+u?r(?:a)?|prof\.?|doutor(?:a)?|dr\.?)\s+([A-Za-zÀ-ú]{2,}(?:\s+(?:da|de|do|dos|das|e|[A-Za-zÀ-ú]{2,})){0,4})",
-        r"(?:publica[çc][õo]es\s+d[eo]a?\s+)([A-Za-zÀ-ú]{2,}(?:\s+(?:da|de|do|dos|das|e|[A-Za-zÀ-ú]{2,})){0,4})",
+        r"(?:(?:publica[çc][õo]es|artigos|trabalhos)\s+d[eo]a?\s+)([A-Za-zÀ-ú]{2,}(?:\s+(?:da|de|do|dos|das|e|[A-Za-zÀ-ú]{2,})){0,4})",
     ]
     for pat in patterns:
         match = re.search(pat, raw_text, flags=re.IGNORECASE)
@@ -426,7 +436,15 @@ def build_execution_plan(
         )
 
     # Caso 3: análise/relatório por escola ou institucional com âmbito suficientemente claro
-    school_code = school_match.group(1).upper() if school_match else None
+    school_code = (
+        school_match.group(1).upper()
+        if school_match
+        else (
+            "EST"
+            if "escola superior de tecnologia" in norm
+            else ("ESG" if "escola superior de gestao" in norm else None)
+        )
+    )
     is_directory_query = (
         ("docentes" in norm and "estudantes" in norm)
         or ("investigadores" in norm and ("cada escola" in norm or school_code is not None))
@@ -435,8 +453,11 @@ def build_execution_plan(
             for kw in (
                 "doutoramento",
                 "sem perfil na scopus",
+                "nao tem perfil na scopus",
                 "sem scopus",
+                "nao tem scopus",
                 "sem id ciencia vitae",
+                "nao tem id ciencia",
                 "sem ciencia vitae",
             )
         )

@@ -747,3 +747,116 @@ def query_publications_analytics(
         "reproducibility_id": data["reproducibility_id"],
         "sources": data["sources"],
     }
+
+
+def query_researchers_directory(
+    ctx: ToolContext,
+    *,
+    school_code: str | None = None,
+    category: str | None = None,
+    degree_code: str | None = None,
+    missing_field: Literal["ciencia_vitae_id", "scopus_id", "wos_id", "scholar_id"] | None = None,
+    order_by: Literal["name", "scholar_h_index", "scopus_h_index", "wos_h_index"] = "name",
+    limit: int = 25,
+) -> dict[str, Any]:
+    """
+    Consulta o diretório de investigadores (Excel da intranet) com filtros por escola,
+    categoria (Teacher/Student), grau (D/M/L), campos em falta e ordenação por H-index.
+    """
+    norm_school = school_code.strip().upper() if school_code else None
+    norm_cat = category.strip().lower() if category else None
+    norm_deg = degree_code.strip().upper() if degree_code else None
+
+    stmt = select(Researcher).options(selectinload(Researcher.school))
+    if norm_school:
+        stmt = stmt.join(School, Researcher.school_id == School.id).where(School.code == norm_school)
+    all_rows = list(ctx.db.scalars(stmt).all())
+
+    filtered: list[Researcher] = []
+    for r in all_rows:
+        if norm_cat:
+            cat_kind = _classify_researcher_category(r.category)
+            if norm_cat in {"teacher", "docente", "docentes"} and cat_kind != "teacher":
+                continue
+            if norm_cat in {"student", "estudante", "estudantes"} and cat_kind != "student":
+                continue
+        if norm_deg and (r.degree_code or "").upper() != norm_deg:
+            continue
+        if missing_field == "ciencia_vitae_id" and r.ciencia_vitae_id:
+            continue
+        if missing_field == "scopus_id" and r.scopus_id:
+            continue
+        if missing_field == "wos_id" and r.wos_id:
+            continue
+        if missing_field == "scholar_id" and r.scholar_id:
+            continue
+        filtered.append(r)
+
+    by_school: Counter[str] = Counter()
+    by_category: Counter[str] = Counter()
+    by_degree: Counter[str] = Counter()
+    for r in filtered:
+        by_school[(r.school.code if r.school else r.school_code_raw) or "Sem escola"] += 1
+        by_category[r.category or "Desconhecida"] += 1
+        by_degree[r.degree_code or "Sem grau"] += 1
+
+    sources = collect_latest_sources(ctx.db)
+    allow_nominal = can_view_all_researchers(ctx.user.role)
+    if not allow_nominal:
+        return {
+            "access_denied": False,
+            "nominal_restricted": True,
+            "message": (
+                "O teu perfil atual apenas permite consultar totais agregados do diretório "
+                "(sem lista nominal individual)."
+            ),
+            "total_matching": len(filtered),
+            "summary": {
+                "by_school": dict(by_school),
+                "by_category": dict(by_category),
+                "by_degree": dict(by_degree),
+            },
+            "researchers": [],
+            "sources": sources,
+        }
+
+    if order_by == "scholar_h_index":
+        filtered.sort(key=lambda r: (-(r.scholar_h_index or -1), r.name))
+    elif order_by == "scopus_h_index":
+        filtered.sort(key=lambda r: (-(r.scopus_h_index or -1), r.name))
+    elif order_by == "wos_h_index":
+        filtered.sort(key=lambda r: (-(r.wos_h_index or -1), r.name))
+    else:
+        filtered.sort(key=lambda r: r.name)
+
+    clamped_limit = max(1, min(limit, 50))
+    items = [
+        {
+            "name": r.name,
+            "school": r.school.code if r.school else r.school_code_raw,
+            "category": r.category,
+            "degree": r.degree_code,
+            "ciencia_vitae_id": r.ciencia_vitae_id,
+            "research_area": r.research_area,
+            "scholar_h_index": r.scholar_h_index,
+            "scopus_h_index": r.scopus_h_index,
+            "wos_h_index": r.wos_h_index,
+            "has_scopus": bool(r.scopus_id),
+            "has_wos": bool(r.wos_id),
+            "has_scholar": bool(r.scholar_id),
+        }
+        for r in filtered[:clamped_limit]
+    ]
+
+    return {
+        "access_denied": False,
+        "nominal_restricted": False,
+        "total_matching": len(filtered),
+        "summary": {
+            "by_school": dict(by_school),
+            "by_category": dict(by_category),
+            "by_degree": dict(by_degree),
+        },
+        "researchers": items,
+        "sources": sources,
+    }

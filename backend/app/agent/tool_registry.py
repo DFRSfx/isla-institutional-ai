@@ -9,6 +9,7 @@ from app.agent.tools import (
     get_data_sources_status,
     get_scientific_production_report_data,
     query_publications_analytics,
+    query_researchers_directory,
 )
 from app.services.report_generator import ReportGeneratorService
 from app.services.semantic_search import EmbeddingClientError, search_publications_semantic
@@ -168,6 +169,10 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                         "type": ["string", "null"],
                         "description": "Filtro opcional por escola ('EST' ou 'ESG').",
                     },
+                    "researcher_id": {
+                        "type": ["string", "null"],
+                        "description": "ID UUID opcional de um docente (obtido via `find_researcher`).",
+                    },
                     "year_from": {
                         "type": ["integer", "null"],
                         "description": "Ano inicial opcional (inclusivo).",
@@ -198,6 +203,49 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                 },
                 "required": ["group_by"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "query_researchers_directory",
+            "description": (
+                "Consulta o diretório de investigadores do Excel da intranet com filtros por escola, "
+                "categoria (Teacher/Student), grau académico (D=Doutoramento, M=Mestrado, L=Licenciatura), "
+                "campos em falta (ciencia_vitae_id, scopus_id, wos_id, scholar_id) e ordenação por H-index."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "school_code": {
+                        "type": ["string", "null"],
+                        "description": "Filtro opcional por escola ('EST' ou 'ESG').",
+                    },
+                    "category": {
+                        "type": ["string", "null"],
+                        "description": "Filtro opcional por categoria ('Teacher' ou 'Student').",
+                    },
+                    "degree_code": {
+                        "type": ["string", "null"],
+                        "description": "Filtro opcional por grau académico ('D', 'M' ou 'L').",
+                    },
+                    "missing_field": {
+                        "type": ["string", "null"],
+                        "enum": ["ciencia_vitae_id", "scopus_id", "wos_id", "scholar_id", None],
+                        "description": "Filtra investigadores a quem falta este identificador.",
+                    },
+                    "order_by": {
+                        "type": "string",
+                        "enum": ["name", "scholar_h_index", "scopus_h_index", "wos_h_index"],
+                        "description": "Ordenação (padrão: name).",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Máximo de resultados (1 a 50, padrão 25).",
+                    },
+                },
                 "additionalProperties": False,
             },
         },
@@ -505,6 +553,18 @@ def execute_registered_tool(
         if order_by not in {"publications", "citations", "year"}:
             order_by = "publications"
         school_code = arguments.get("school_code")
+        raw_res_id = arguments.get("researcher_id")
+        res_uuid: UUID | None = None
+        if raw_res_id:
+            try:
+                res_uuid = UUID(str(raw_res_id))
+            except ValueError:
+                return ToolExecutionOutput(
+                    tool_name=name,
+                    llm_payload={"error": f"researcher_id inválido: {raw_res_id}"},
+                    sources=[],
+                    audit_meta={"tool": name, "error": "invalid_researcher_id"},
+                )
         year_from = arguments.get("year_from")
         year_to = arguments.get("year_to")
         quartile = arguments.get("quartile")
@@ -516,6 +576,7 @@ def execute_registered_tool(
             school_code=str(school_code) if school_code else None,
             year_from=int(year_from) if year_from is not None else None,
             year_to=int(year_to) if year_to is not None else None,
+            researcher_id=res_uuid,
             quartile=str(quartile) if quartile else None,
             only_scopus=bool(arguments.get("only_scopus", False)),
             only_wos=bool(arguments.get("only_wos", False)),
@@ -540,6 +601,37 @@ def execute_registered_tool(
                 "order_by": order_by,
                 "rows": len(res.get("rows", [])),
                 "reproducibility_id": res.get("reproducibility_id"),
+            },
+        )
+
+    if name == "query_researchers_directory":
+        school_code = arguments.get("school_code")
+        category = arguments.get("category")
+        degree_code = arguments.get("degree_code")
+        missing_field = arguments.get("missing_field")
+        if missing_field not in {"ciencia_vitae_id", "scopus_id", "wos_id", "scholar_id"}:
+            missing_field = None
+        order_by = str(arguments.get("order_by") or "name")
+        if order_by not in {"name", "scholar_h_index", "scopus_h_index", "wos_h_index"}:
+            order_by = "name"
+        limit = arguments.get("limit", 25)
+        res = query_researchers_directory(
+            ctx,
+            school_code=str(school_code) if school_code else None,
+            category=str(category) if category else None,
+            degree_code=str(degree_code) if degree_code else None,
+            missing_field=missing_field,  # type: ignore[arg-type]
+            order_by=order_by,  # type: ignore[arg-type]
+            limit=int(limit) if limit is not None else 25,
+        )
+        return ToolExecutionOutput(
+            tool_name=name,
+            llm_payload=res,
+            sources=res.get("sources", []),
+            audit_meta={
+                "tool": name,
+                "total_matching": res.get("total_matching", 0),
+                "nominal_restricted": res.get("nominal_restricted", False),
             },
         )
 

@@ -194,6 +194,12 @@ _TRAILING_STOPWORDS = frozenset(
         "anos",
         "ultimos",
         "últimos",
+        "sem",
+        "desde",
+        "entre",
+        "quartil",
+        "scopus",
+        "wos",
     }
 )
 
@@ -201,7 +207,7 @@ _TRAILING_STOPWORDS = frozenset(
 def _clean_extracted_name(raw_candidate: str) -> str | None:
     # Corta antes de conjunções de frase como "e as suas", "e os seus", "sobre", etc.
     clause_cut = re.split(
-        r"\s+(?:e\s+(?:as|os|a|o|suas?|seus?|quant[ao]s?)|sobre|com|para|que|onde|como)\b",
+        r"\s+(?:e\s+(?:as|os|a|o|suas?|seus?|quant[ao]s?)|sobre|com|sem|para|que|onde|como|desde|entre|nos|nas|em)\b",
         raw_candidate,
         maxsplit=1,
         flags=re.IGNORECASE,

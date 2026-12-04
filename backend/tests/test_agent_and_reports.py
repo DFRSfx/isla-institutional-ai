@@ -491,3 +491,29 @@ def test_category_separation_status_distribution_and_future_year_flag(
     assert estudantes_names == ["Carla Duarte"]
     src_rows = {row[0]: row[1] for row in wb["Fontes e Critérios"].iter_rows(values_only=True) if row[0]}
     assert src_rows["Publicações com ano editorial futuro (> 2026)"] == 1
+
+
+def test_query_researchers_directory_filters_and_rbac(db_session: Session) -> None:
+    from app.agent.tools.analytics import ToolContext, query_researchers_directory
+
+    _seed_cross_source_data(db_session)
+    admin = make_user(db_session, role=UserRole.ADMIN, email="admin_dir@islagaia.pt")
+    faculty = make_user(db_session, role=UserRole.FACULTY, email="faculty_dir@islagaia.pt")
+
+    res_all = query_researchers_directory(ToolContext(db=db_session, user=admin))
+    assert res_all["nominal_restricted"] is False
+    assert res_all["total_matching"] >= 1
+    assert all("training_area" in item and "has_scopus" in item for item in res_all["researchers"])
+
+    res_missing = query_researchers_directory(
+        ToolContext(db=db_session, user=admin),
+        missing_field="scopus_id",
+        degree_code="phd",
+        order_by="scholar_h_index",
+    )
+    assert res_missing["nominal_restricted"] is False
+
+    res_faculty = query_researchers_directory(ToolContext(db=db_session, user=faculty))
+    assert res_faculty["nominal_restricted"] is True
+    assert res_faculty["researchers"] == []
+

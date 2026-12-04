@@ -765,7 +765,23 @@ def query_researchers_directory(
     """
     norm_school = school_code.strip().upper() if school_code else None
     norm_cat = category.strip().lower() if category else None
-    norm_deg = degree_code.strip().upper() if degree_code else None
+    raw_deg = degree_code.strip().lower() if degree_code else None
+    degree_aliases = {
+        "d": "D",
+        "phd": "D",
+        "doutoramento": "D",
+        "doutorado": "D",
+        "doutor": "D",
+        "m": "M",
+        "msc": "M",
+        "mestrado": "M",
+        "mestre": "M",
+        "l": "L",
+        "bsc": "L",
+        "licenciatura": "L",
+        "licenciado": "L",
+    }
+    norm_deg = degree_aliases.get(raw_deg, raw_deg.upper()) if raw_deg else None
 
     stmt = select(Researcher).options(selectinload(Researcher.school))
     if norm_school:
@@ -784,11 +800,11 @@ def query_researchers_directory(
             continue
         if missing_field == "ciencia_vitae_id" and r.ciencia_vitae_id:
             continue
-        if missing_field == "scopus_id" and r.scopus_id:
+        if missing_field == "scopus_id" and r.scopus_author_id:
             continue
-        if missing_field == "wos_id" and r.wos_id:
+        if missing_field == "wos_id" and r.wos_researcher_id:
             continue
-        if missing_field == "scholar_id" and r.scholar_id:
+        if missing_field == "scholar_id" and r.google_scholar_id:
             continue
         filtered.append(r)
 
@@ -837,13 +853,13 @@ def query_researchers_directory(
             "category": r.category,
             "degree": r.degree_code,
             "ciencia_vitae_id": r.ciencia_vitae_id,
-            "research_area": r.research_area,
+            "training_area": r.training_area,
             "scholar_h_index": r.scholar_h_index,
             "scopus_h_index": r.scopus_h_index,
             "wos_h_index": r.wos_h_index,
-            "has_scopus": bool(r.scopus_id),
-            "has_wos": bool(r.wos_id),
-            "has_scholar": bool(r.scholar_id),
+            "has_scopus": bool(r.scopus_author_id),
+            "has_wos": bool(r.wos_researcher_id),
+            "has_scholar": bool(r.google_scholar_id),
         }
         for r in filtered[:clamped_limit]
     ]

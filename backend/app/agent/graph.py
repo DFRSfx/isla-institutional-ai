@@ -120,7 +120,9 @@ def _extract_timeframe(
         y1, y2 = int(comp_match.group(1)), int(comp_match.group(2))
         compare_years = (min(y1, y2), max(y1, y2))
 
-    # 2. Intervalo relativo ("últimos cinco anos", "últimos 5 anos")
+    # 2. Intervalo relativo ("ano passado", "últimos cinco anos", "últimos 5 anos")
+    if "ano passado" in norm_text:
+        return reference_year - 1, reference_year - 1, compare_years
     rel_match = re.search(
         r"ultimos?\s+(\d+|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez)\s+anos?",
         norm_text,
@@ -279,7 +281,32 @@ def build_execution_plan(
     year_from, year_to, compare_years = _extract_timeframe(norm, reference_year=ref_year)
 
     is_institutional_wide = is_ranking_query or is_top_cited_query or any(
-        kw in norm for kw in ("institucional", "isla", "todas as escolas", "global")
+        kw in norm
+        for kw in (
+            "institucional",
+            "isla",
+            "todas as escolas",
+            "global",
+            "scopus",
+            "wos",
+            "web of science",
+            "acesso aberto",
+            "open access",
+            "quartil",
+            "q1",
+            "q2",
+            "q3",
+            "q4",
+            "livro",
+            "livros",
+            "capitulo",
+            "tese",
+            "teses",
+            "dissertac",
+            "ano passado",
+            "qual das escolas",
+            "qual escola",
+        )
     )
     is_own_request = any(
         kw in norm for kw in ("meus dados", "minhas publicacoes", "minha producao", "meu perfil")
@@ -1097,7 +1124,19 @@ class AgentOrchestrator:
                             raise LLMClientError(
                                 "LLM afirmou métricas sem resultado SQL válido."
                             )
-                        if len(tool_calls_meta) == 0 and (
+                        norm_ans = normalize_text(direct_answer)
+                        is_out_of_scope_refusal = (not answer_has_numbers) and any(
+                            phrase in norm_ans
+                            for phrase in (
+                                "nao consta",
+                                "nao existem",
+                                "nao esta incluida",
+                                "nao dispomos",
+                                "subjetiv",
+                                "nao e possivel determinar",
+                            )
+                        )
+                        if len(tool_calls_meta) == 0 and not is_out_of_scope_refusal and (
                             (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer)
                             or (asks_metrics and answer_has_numbers)
                             or (asks_entities and not has_prev_rag and "?" not in direct_answer)

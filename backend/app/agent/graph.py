@@ -1204,6 +1204,24 @@ class AgentOrchestrator:
                                 "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
                             )
 
+                if len(tool_calls_meta) > 0 and direct_answer:
+                    tool_blob = "\n".join(
+                        str(m.get("content", "")) for m in llm_messages if m.get("role") == "tool"
+                    )
+                    grounded_ints = set(re.findall(r"\b\d+\b", tool_blob))
+                    grounded_ints.update(re.findall(r"\b\d+\b", message_text))
+                    grounded_ints.update({str(ref_year), str(ref_year - 1)})
+                    # Normalizar separadores de milhar (ex.: 4.581 -> 4581) apenas para inteiros
+                    normalized_ans = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", direct_answer)
+                    ans_ints = re.findall(r"\b\d+\b", normalized_ans)
+                    ungrounded = [
+                        n for n in ans_ints if int(n) >= 20 and n not in grounded_ints
+                    ]
+                    if ungrounded:
+                        raise LLMClientError(
+                            f"LLM citou números ausentes dos resultados das ferramentas: {ungrounded[:3]}"
+                        )
+
                 if conversation is None:
                     conversation = Conversation(
                         user_id=user.id,
@@ -1545,7 +1563,7 @@ class AgentOrchestrator:
                 lines.append("### Investigadores")
                 for item in dir_res["researchers"][:20]:
                     lines.append(
-                        f"- **{item['name']}** ({item.get('school') or 'N/D'} · {item.get('category') or 'N/D'} · grau `{item.get('degree') or 'N/D'}`)"
+                        f"- **{item['nome']}** ({item.get('escola') or 'N/D'} · {item.get('categoria') or 'N/D'} · grau `{item.get('grau') or 'N/D'}`)"
                     )
             elif dir_res.get("nominal_restricted"):
                 lines.append(f"\n*{dir_res['message']}*")

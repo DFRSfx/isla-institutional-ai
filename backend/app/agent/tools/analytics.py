@@ -898,18 +898,18 @@ def query_researchers_directory(
     clamped_limit = max(1, min(limit, 50))
     items = [
         {
-            "name": r.name,
-            "school": r.school.code if r.school else r.school_code_raw,
-            "category": r.category,
-            "degree": r.degree_code,
+            "nome": r.name,
+            "escola": r.school.code if r.school else r.school_code_raw,
+            "categoria": r.category,
+            "grau": r.degree_code,
             "ciencia_vitae_id": r.ciencia_vitae_id,
-            "training_area": r.training_area,
-            "scholar_h_index": r.scholar_h_index,
-            "scopus_h_index": r.scopus_h_index,
-            "wos_h_index": r.wos_h_index,
-            "has_scopus": bool(r.scopus_author_id),
-            "has_wos": bool(r.wos_researcher_id),
-            "has_scholar": bool(r.google_scholar_id),
+            "area_formacao": r.training_area,
+            "h_index_scholar": r.scholar_h_index,
+            "h_index_scopus": r.scopus_h_index,
+            "h_index_wos": r.wos_h_index,
+            "tem_scopus": bool(r.scopus_author_id),
+            "tem_wos": bool(r.wos_researcher_id),
+            "tem_scholar": bool(r.google_scholar_id),
         }
         for r in filtered[:clamped_limit]
     ]

@@ -503,7 +503,7 @@ def test_query_researchers_directory_filters_and_rbac(db_session: Session) -> No
     res_all = query_researchers_directory(ToolContext(db=db_session, user=admin))
     assert res_all["nominal_restricted"] is False
     assert res_all["total_matching"] >= 1
-    assert all("training_area" in item and "has_scopus" in item for item in res_all["researchers"])
+    assert all("area_formacao" in item and "tem_scopus" in item for item in res_all["researchers"])
 
     res_missing = query_researchers_directory(
         ToolContext(db=db_session, user=admin),

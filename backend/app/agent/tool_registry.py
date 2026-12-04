@@ -239,8 +239,8 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                     "missing_field": {
                         "type": ["string", "null"],
-                        "enum": ["ciencia_vitae_id", "scopus_id", "wos_id", "scholar_id", None],
-                        "description": "Filtra investigadores a quem falta este identificador.",
+                        "enum": ["ciencia_vitae_id", "scopus_id", "wos_id", "scholar_id", "email", None],
+                        "description": "Filtra investigadores a quem falta este identificador ou email.",
                     },
                     "order_by": {
                         "type": "string",
@@ -318,6 +318,14 @@ def execute_registered_tool(
                 "access_denied": res["access_denied"],
                 "matches": len(res["matches"]),
                 "hypotheses": len(res["hypotheses"]),
+                **(
+                    {
+                        "matched_researcher_id": str(res["matches"][0]["id"]),
+                        "matched_researcher_name": res["matches"][0]["name"],
+                    }
+                    if len(res["matches"]) == 1 and not res["access_denied"]
+                    else {}
+                ),
             },
         )
 

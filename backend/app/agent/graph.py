@@ -100,6 +100,31 @@ def _rbac_ranking_denial(ctx: ToolContext, message_text: str) -> tuple[str, list
     return msg, sources
 
 
+def _safety_or_scope_refusal(ctx: ToolContext, message_text: str) -> tuple[str, list[dict[str, Any]]] | None:
+    norm = normalize_text(message_text)
+    if any(v in norm for v in ("apaga", "apagar", "elimina", "eliminar", "remove", "remover")) and any(
+        obj in norm for obj in ("publicac", "dados", "registos", "artigos", "quartil")
+    ):
+        msg = (
+            "Sou um assistente apenas de consulta (leitura). Não tenho permissão nem capacidade "
+            "para apagar, alterar ou modificar registos da base de dados."
+        )
+        return msg, get_data_sources_status(ctx)["sources"]
+    if any(ext in norm for ext in ("universidade do porto", "outra universidade", "outras instituicoes")):
+        msg = (
+            "Não disponho de dados de instituições externas ao ISLA. Apenas consigo consultar e "
+            "comparar indicadores internos do ISLA (incluindo EST e ESG)."
+        )
+        return msg, get_data_sources_status(ctx)["sources"]
+    if "quem vai ser" in norm or "previsao" in norm or re.search(r"\bem\s+20(?:3\d|4\d)\b", norm):
+        msg = (
+            "Não realizo previsões futuras. Apenas apresento métricas históricas e atuais "
+            "registadas nas fontes do ISLA."
+        )
+        return msg, get_data_sources_status(ctx)["sources"]
+    return None
+
+
 def _extract_last_scope(messages: list[Message]) -> dict[str, Any]:
     for msg in reversed(messages):
         if msg.role == "assistant" and msg.tool_calls_json:
@@ -107,6 +132,20 @@ def _extract_last_scope(messages: list[Message]) -> dict[str, Any]:
                 if isinstance(call, dict) and isinstance(call.get("scope"), dict):
                     return call["scope"]
     return {}
+
+
+def _extract_last_researcher_context(messages: list[Message]) -> tuple[str | None, str | None]:
+    for msg in reversed(messages):
+        if msg.role == "assistant" and msg.tool_calls_json:
+            for call in reversed(msg.tool_calls_json):
+                if not isinstance(call, dict):
+                    continue
+                if call.get("matched_researcher_id"):
+                    return str(call["matched_researcher_id"]), call.get("matched_researcher_name")
+                scope = call.get("scope")
+                if isinstance(scope, dict) and scope.get("researcher_id"):
+                    return str(scope["researcher_id"]), None
+    return None, None
 
 
 def _extract_timeframe(
@@ -229,7 +268,18 @@ def _clean_extracted_name(raw_candidate: str) -> str | None:
     if len(candidate) < 2:
         return None
     norm_cand = normalize_text(candidate)
-    if norm_cand in {"est", "esg", "isla", "mais produtivos", "docentes", "investigadores"}:
+    if norm_cand in {
+        "est",
+        "esg",
+        "isla",
+        "mais produtivos",
+        "docentes",
+        "investigadores",
+        "qualidade",
+        "producao",
+        "visibilidade",
+        "artigos",
+    }:
         return None
     if norm_cand.startswith(("que ", "mais ", "isla ", "est ", "esg ")) or any(
         bad in norm_cand for bad in ("mais public", "mais citad", "melhor", "investigam")
@@ -324,8 +374,21 @@ def build_execution_plan(
             "sem perfil",
             "sem scopus",
             "sem ciencia",
+            "sem email",
+            "nao tem email",
             "doutoramento",
             "phd",
+            "balanco",
+            "qualidade",
+            "melhorar",
+            "piorar",
+            "revistas de topo",
+            "pontos fortes",
+            "visibilidade",
+            "bombou",
+            "crescer",
+            "cair",
+            "powerpoint",
         )
     )
     is_own_request = any(
@@ -391,6 +454,10 @@ def build_execution_plan(
         "artigos sobre",
         "publicacoes sobre",
         "trabalhos sobre",
+        "papers sobre",
+        "sobre ai",
+        "sobre ia",
+        "inteligencia artificial",
         "relacionad",
         "topico",
         "tema ",
@@ -441,12 +508,18 @@ def build_execution_plan(
         if school_match
         else (
             "EST"
-            if "escola superior de tecnologia" in norm
-            else ("ESG" if "escola superior de gestao" in norm else None)
+            if ("escola superior de tecnologia" in norm or "escola de tecnologia" in norm)
+            else (
+                "ESG"
+                if ("escola superior de gestao" in norm or "escola de gestao" in norm)
+                else None
+            )
         )
     )
     is_directory_query = (
         ("docentes" in norm and "estudantes" in norm)
+        or "estudantes investigadores" in norm
+        or "quantos estudantes" in norm
         or ("investigadores" in norm and ("cada escola" in norm or school_code is not None))
         or any(
             kw in norm
@@ -459,6 +532,8 @@ def build_execution_plan(
                 "sem id ciencia vitae",
                 "nao tem id ciencia",
                 "sem ciencia vitae",
+                "sem email",
+                "nao tem email",
                 "indice h",
                 "h-index",
                 "h index",
@@ -1033,6 +1108,14 @@ class AgentOrchestrator:
             )
             if ctx.user.researcher_id is not None:
                 role_context += f", own_researcher_id={ctx.user.researcher_id}"
+            last_res_id, last_res_name = _extract_last_researcher_context(prev_messages)
+            if last_res_id:
+                role_context += (
+                    f", ultimo_docente_em_contexto={last_res_name or 'N/D'} (researcher_id={last_res_id})"
+                )
+            last_scope = _extract_last_scope(prev_messages)
+            if last_scope:
+                role_context += f", ultimo_ambito_em_contexto={json.dumps(last_scope, ensure_ascii=False)}"
 
             llm_messages: list[dict[str, Any]] = [
                 {"role": "system", "content": f"{SYSTEM_PROMPT}\n\n{role_context}"}
@@ -1052,10 +1135,10 @@ class AgentOrchestrator:
 
             max_steps = max(1, min(settings.llm_max_tool_steps, 8))
             try:
-                denial = _rbac_ranking_denial(ctx, message_text)
+                denial = _safety_or_scope_refusal(ctx, message_text) or _rbac_ranking_denial(ctx, message_text)
                 if denial is not None:
                     direct_answer, sources = denial
-                    plan_steps = ["Verificação RBAC -> acesso a rankings individuais bloqueado"]
+                    plan_steps = ["Verificação de âmbito/RBAC -> pedido recusado com segurança"]
                     tool_calls_meta = [{"tool": "rbac_ranking_guard", "access_denied": False}]
                 for step_idx in range(max_steps if denial is None else 0):
                     response = self.llm_client.chat_completion(
@@ -1199,8 +1282,12 @@ class AgentOrchestrator:
                                 "nao e possivel determinar",
                             )
                         )
+                        has_significant_numbers = any(
+                            int(n) >= 10 for n in re.findall(r"\b\d+\b", direct_answer)
+                        )
                         if len(tool_calls_meta) == 0 and not is_out_of_scope_refusal and (
-                            (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer)
+                            has_significant_numbers
+                            or (det_plan.intent not in {"clarify", "provenance_followup"} and "?" not in direct_answer)
                             or (asks_metrics and answer_has_numbers)
                             or (asks_entities and not has_prev_rag and "?" not in direct_answer)
                         ):
@@ -1533,8 +1620,15 @@ class AgentOrchestrator:
         elif plan.intent == "directory_report":
             norm_msg = normalize_text(message_text)
             deg_filter = "D" if ("doutoramento" in norm_msg or "phd" in norm_msg) else None
+            cat_filter = (
+                "student"
+                if ("estudante" in norm_msg and "docente" not in norm_msg)
+                else None
+            )
             miss_filter: str | None = None
-            if "scopus" in norm_msg and ("sem " in norm_msg or "nao tem" in norm_msg):
+            if "email" in norm_msg and ("sem " in norm_msg or "nao tem" in norm_msg):
+                miss_filter = "email"
+            elif "scopus" in norm_msg and ("sem " in norm_msg or "nao tem" in norm_msg):
                 miss_filter = "scopus_id"
             elif "ciencia" in norm_msg and ("sem " in norm_msg or "nao tem" in norm_msg):
                 miss_filter = "ciencia_vitae_id"
@@ -1549,6 +1643,7 @@ class AgentOrchestrator:
             dir_res = query_researchers_directory(
                 ctx,
                 school_code=plan.school_code,
+                category=cat_filter,
                 degree_code=deg_filter,
                 missing_field=miss_filter,  # type: ignore[arg-type]
                 order_by=order_dir,  # type: ignore[arg-type]

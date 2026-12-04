@@ -805,7 +805,7 @@ def query_researchers_directory(
     school_code: str | None = None,
     category: str | None = None,
     degree_code: str | None = None,
-    missing_field: Literal["ciencia_vitae_id", "scopus_id", "wos_id", "scholar_id"] | None = None,
+    missing_field: Literal["ciencia_vitae_id", "scopus_id", "wos_id", "scholar_id", "email"] | None = None,
     order_by: Literal["name", "scholar_h_index", "scopus_h_index", "wos_h_index"] = "name",
     limit: int = 25,
 ) -> dict[str, Any]:
@@ -855,6 +855,8 @@ def query_researchers_directory(
         if missing_field == "wos_id" and r.wos_researcher_id:
             continue
         if missing_field == "scholar_id" and r.google_scholar_id:
+            continue
+        if missing_field == "email" and (r.email or "").strip():
             continue
         filtered.append(r)
 

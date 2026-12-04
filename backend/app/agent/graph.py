@@ -19,6 +19,7 @@ from app.agent.tools import (
     find_researcher,
     get_data_sources_status,
     get_scientific_production_report_data,
+    query_researchers_directory,
 )
 from app.core.config import Settings, get_settings
 from app.core.permissions import can_view_all_researchers
@@ -306,6 +307,15 @@ def build_execution_plan(
             "ano passado",
             "qual das escolas",
             "qual escola",
+            "docentes",
+            "estudantes",
+            "investigadores",
+            "cada escola",
+            "sem perfil",
+            "sem scopus",
+            "sem ciencia",
+            "doutoramento",
+            "phd",
         )
     )
     is_own_request = any(
@@ -417,6 +427,27 @@ def build_execution_plan(
 
     # Caso 3: análise/relatório por escola ou institucional com âmbito suficientemente claro
     school_code = school_match.group(1).upper() if school_match else None
+    is_directory_query = (
+        ("docentes" in norm and "estudantes" in norm)
+        or ("investigadores" in norm and ("cada escola" in norm or school_code is not None))
+        or any(
+            kw in norm
+            for kw in (
+                "doutoramento",
+                "sem perfil na scopus",
+                "sem scopus",
+                "sem id ciencia vitae",
+                "sem ciencia vitae",
+            )
+        )
+    )
+    if is_directory_query:
+        return AgentPlan(
+            intent="directory_report",
+            school_code=school_code,
+            steps=["Consultar diretório de investigadores da intranet aplicando regras RBAC"],
+        )
+
     has_clear_scope = bool(school_code or is_institutional_wide or year_from or compare_years)
     if has_clear_scope:
         steps = [
@@ -1101,6 +1132,13 @@ class AgentOrchestrator:
                                 "quantos",
                                 "total",
                                 "publicac",
+                                "publicou",
+                                "artigos",
+                                "lista",
+                                "titulos",
+                                "docentes",
+                                "estudantes",
+                                "investigadores",
                                 "citac",
                                 "scopus",
                                 "wos",
@@ -1177,7 +1215,11 @@ class AgentOrchestrator:
                     for i in range(0, len(final_answer), 24):
                         yield {"event": "delta", "data": {"text": final_answer[i : i + 24]}}
                 elif direct_answer:
-                    final_answer = direct_answer
+                    final_answer = re.sub(
+                        r"[^\n.]*\b(?:query_publications_analytics|query_researchers_directory|get_scientific_production_report_data|find_researcher)\b[^\n.]*\.?",
+                        "",
+                        direct_answer,
+                    ).strip() or direct_answer
                     for i in range(0, len(final_answer), 24):
                         yield {"event": "delta", "data": {"text": final_answer[i : i + 24]}}
                 else:
@@ -1445,6 +1487,48 @@ class AgentOrchestrator:
                 answer = "Ainda não existem fontes sincronizadas (API do Portal Científico ou Excel de docentes)."
             else:
                 answer = "Estado atual das fontes de dados carregadas no sistema:" + _format_sources_footer(sources)
+        elif plan.intent == "directory_report":
+            norm_msg = normalize_text(message_text)
+            deg_filter = "D" if ("doutoramento" in norm_msg or "phd" in norm_msg) else None
+            miss_filter: str | None = None
+            if "scopus" in norm_msg:
+                miss_filter = "scopus_id"
+            elif "ciencia vitae" in norm_msg or "ciencia" in norm_msg:
+                miss_filter = "ciencia_vitae_id"
+            dir_res = query_researchers_directory(
+                ctx,
+                school_code=plan.school_code,
+                degree_code=deg_filter,
+                missing_field=miss_filter,  # type: ignore[arg-type]
+                limit=25,
+            )
+            sources = dir_res["sources"]
+            tool_calls.append(
+                {
+                    "tool": "query_researchers_directory",
+                    "school_code": plan.school_code,
+                    "degree_code": deg_filter,
+                    "missing_field": miss_filter,
+                    "total_matching": dir_res["total_matching"],
+                }
+            )
+            summary = dir_res["summary"]
+            lines = [
+                f"**Total de investigadores correspondentes**: {dir_res['total_matching']}",
+                f"- **Por escola**: {', '.join(f'{k}: {v}' for k, v in summary['by_school'].items()) or 'N/D'}",
+                f"- **Por categoria**: {', '.join(f'{k}: {v}' for k, v in summary['by_category'].items()) or 'N/D'}",
+                f"- **Por grau**: {', '.join(f'{k}: {v}' for k, v in summary['by_degree'].items()) or 'N/D'}",
+            ]
+            if dir_res.get("researchers"):
+                lines.append("")
+                lines.append("### Investigadores")
+                for item in dir_res["researchers"][:20]:
+                    lines.append(
+                        f"- **{item['name']}** ({item.get('school') or 'N/D'} · {item.get('category') or 'N/D'} · grau `{item.get('degree') or 'N/D'}`)"
+                    )
+            elif dir_res.get("nominal_restricted"):
+                lines.append(f"\n*{dir_res['message']}*")
+            answer = "\n".join(lines) + _format_sources_footer(sources)
         elif plan.intent == "researcher_report":
             target_researcher_id: UUID | None = None
             target_label: str = ""
@@ -1530,10 +1614,12 @@ class AgentOrchestrator:
                                 "report_bundle": report_bundle,
                             }
                         )
+                    norm_msg = normalize_text(message_text)
                     answer = self._compose_grounded_answer(
                         heading=f"Produção Científica — {target_label}",
                         data=data,
                         report_bundle=report_bundle,
+                        include_publications_list=("lista" in norm_msg or "artigos" in norm_msg),
                     )
         else:
             data = get_scientific_production_report_data(
@@ -1648,6 +1734,7 @@ class AgentOrchestrator:
         report_bundle: dict[str, Any] | None,
         ranking_only: bool = False,
         top_cited_only: bool = False,
+        include_publications_list: bool = False,
     ) -> str:
         kpis = data["kpis"]
         annual = data["annual_evolution"]
@@ -1708,6 +1795,31 @@ class AgentOrchestrator:
         if annual:
             evo_str = ", ".join(f"{r['year']}: {r['publications']}" for r in annual)
             lines.append(f"- **Evolução anual**: {evo_str}")
+
+        pub_types = data.get("pub_type_distribution") or []
+        if pub_types:
+            types_str = ", ".join(f"{t['pub_type']}: {t['publications']}" for t in pub_types[:8])
+            lines.append(f"- **Tipos de publicação**: {types_str}")
+
+        school_comp = data.get("school_comparison") or []
+        if school_comp:
+            comp_str = " | ".join(
+                f"{s['school_code']}: {s['publications']} pub. (Scopus: {s['scopus']}, WoS: {s['wos']}, Q1+Q2: {s['q1_q2']}, OA: {s['open_access']})"
+                for s in school_comp
+            )
+            lines.append(f"- **Comparação por escola**: {comp_str}")
+
+        if include_publications_list and data.get("publications"):
+            lines.append("")
+            lines.append("### Lista de Publicações")
+            for p in sorted(
+                data["publications"],
+                key=lambda x: (-(x.get("year") or 0), x.get("title") or ""),
+            )[:15]:
+                yr = p.get("year") or "S/D"
+                venue = p.get("journal_name") or p.get("venue_name") or p.get("pub_type") or "N/D"
+                quart = f" · {p['quartile']}" if p.get("quartile") else ""
+                lines.append(f"- **({yr}) {p['title']}** — {venue}{quart} ({p.get('citations_count', 0)} cit.)")
 
         if top_res:
             top_str = ", ".join(

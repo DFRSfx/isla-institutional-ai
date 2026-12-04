@@ -225,11 +225,17 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     },
                     "category": {
                         "type": ["string", "null"],
-                        "description": "Filtro opcional por categoria ('Teacher' ou 'Student').",
+                        "description": (
+                            "Filtro opcional por categoria ('Teacher' ou 'Student'). "
+                            "Omitir (null) para incluir todos os investigadores (docentes e estudantes)."
+                        ),
                     },
                     "degree_code": {
                         "type": ["string", "null"],
-                        "description": "Filtro opcional por grau académico ('D', 'M' ou 'L').",
+                        "description": (
+                            "Filtro opcional por grau académico: usar 'D' para doutoramento/PhD, "
+                            "'M' para mestrado, 'L' para licenciatura."
+                        ),
                     },
                     "missing_field": {
                         "type": ["string", "null"],
@@ -297,8 +303,10 @@ def execute_registered_tool(
         if len(res["matches"]) == 1 and not res["access_denied"]:
             llm_res["next_step_hint"] = (
                 "Identidade confirmada. Esta ferramenta devolve apenas o perfil do docente "
-                "(não contém contagem de publicações nem citações). Chame agora "
-                "`get_scientific_production_report_data` com `researcher_id` para obter os números exatos."
+                "(não contém contagem nem lista de publicações). Chame agora "
+                "`query_publications_analytics(group_by='publication', researcher_id=..., include_rows=True)` "
+                "para listar artigos/títulos com filtros, ou `get_scientific_production_report_data(researcher_id=...)` "
+                "para obter o resumo completo de métricas."
             )
         return ToolExecutionOutput(
             tool_name=name,

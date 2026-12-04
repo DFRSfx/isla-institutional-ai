@@ -72,6 +72,28 @@ def find_researcher(ctx: ToolContext, query: str) -> dict[str, Any]:
     email_norm = normalize_email(raw_query)
     name_norm = normalize_text(raw_query)
 
+    non_person_phrases = (
+        "mais publicou",
+        "mais publicac",
+        "mais citad",
+        "melhor investigador",
+        "melhor docente",
+        "top ",
+        "ranking",
+    )
+    if any(p in name_norm for p in non_person_phrases):
+        return {
+            "matches": [],
+            "hypotheses": [],
+            "access_denied": False,
+            "error": "not_a_person_name",
+            "message": (
+                "Esta ferramenta pesquisa apenas por nome, email ou Ciência Vitae ID de uma pessoa. "
+                "Para rankings (ex.: quem mais publicou ou mais citados), usa `query_publications_analytics(group_by='researcher', order_by='publications')`."
+            ),
+            "sources": collect_latest_sources(ctx.db),
+        }
+
     stmt = select(Researcher).options(selectinload(Researcher.school))
     all_researchers = list(ctx.db.scalars(stmt).all())
 
@@ -564,12 +586,40 @@ def get_scientific_production_report_data(
     )[:5]
     top_cited_publications = [_serialize_pub_row(p, ctx) for p in cited_pubs_sorted]
 
+    pub_type_counts = Counter((p.pub_type or "Desconhecido") for p in scoped_pubs)
+    pub_type_distribution = [
+        {"pub_type": k, "publications": v}
+        for k, v in pub_type_counts.most_common()
+    ]
+
+    school_comparison: list[dict[str, Any]] = []
+    if normalized_school is None and researcher_id is None:
+        for sc in ("EST", "ESG"):
+            sc_pubs = [p for p in scoped_pubs if _publication_matches_school(p, sc)]
+            sc_q1 = sum(1 for p in sc_pubs if p.quartile == "Q1")
+            sc_q2 = sum(1 for p in sc_pubs if p.quartile == "Q2")
+            school_comparison.append(
+                {
+                    "school_code": sc,
+                    "publications": len(sc_pubs),
+                    "scopus": sum(1 for p in sc_pubs if p.is_indexed_scopus),
+                    "wos": sum(1 for p in sc_pubs if p.is_indexed_wos),
+                    "q1": sc_q1,
+                    "q2": sc_q2,
+                    "q1_q2": sc_q1 + sc_q2,
+                    "open_access": sum(1 for p in sc_pubs if p.is_open_access),
+                    "citations": sum(p.citations_count for p in sc_pubs),
+                }
+            )
+
     return {
         "access_denied": False,
         "scope": scope,
         "reproducibility_id": reproducibility_hash,
         "kpis": kpis,
         "status_distribution": status_distribution,
+        "pub_type_distribution": pub_type_distribution,
+        "school_comparison": school_comparison,
         "annual_evolution": annual_evolution,
         "quartile_distribution": quartile_distribution,
         "top_researchers": top_researchers,

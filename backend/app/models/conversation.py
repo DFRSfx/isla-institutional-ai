@@ -48,6 +48,9 @@ class Message(UUIDPrimaryKeyMixin, Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     sources_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
     tool_calls_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    feedback_rating: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    feedback_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

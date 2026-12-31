@@ -2,13 +2,17 @@ import type {
   AuditLogItem,
   ChatResponse,
   ConversationItem,
+  DataQualityReport,
   ExcelImportRecord,
   ExcelPreviewResponse,
+  FeedbackSummary,
   MessageItem,
   ModelTier,
   PendingAuthorMatch,
+  ProductionMetrics,
   ReportBundle,
   SourceSnapshot,
+  SourcesSummary,
   TokenResponse,
   UserProfile,
 } from "@/types/api";
@@ -109,11 +113,13 @@ export const api = {
       }) => void;
     },
     modelTier: ModelTier = "fast",
+    signal?: AbortSignal,
   ): Promise<void> {
     const res = await fetch("/api/v1/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
       credentials: "include",
+      signal,
       body: JSON.stringify({
         message,
         conversation_id: conversationId ?? null,
@@ -310,5 +316,48 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ action, researcher_id: researcherId ?? null }),
     });
+  },
+
+  submitMessageFeedback(
+    messageId: string,
+    rating: "up" | "down",
+    reason?: string
+  ): Promise<MessageItem> {
+    return request<MessageItem>(`/api/v1/messages/${messageId}/feedback`, {
+      method: "POST",
+      body: JSON.stringify({ rating, reason: reason?.trim() || null }),
+    });
+  },
+
+  getSourcesSummary(): Promise<SourcesSummary> {
+    return request<SourcesSummary>("/api/v1/sources/summary");
+  },
+
+  getDataQuality(): Promise<DataQualityReport> {
+    return request<DataQualityReport>("/api/v1/data/quality");
+  },
+
+  getProductionMetrics(): Promise<ProductionMetrics> {
+    return request<ProductionMetrics>("/api/v1/metrics/production");
+  },
+
+  getFeedbackSummary(): Promise<FeedbackSummary> {
+    return request<FeedbackSummary>("/api/v1/feedback/summary");
+  },
+
+  searchConversations(
+    query: string,
+  ): Promise<
+    Array<{
+      id: string;
+      title: string;
+      is_pinned: boolean;
+      is_archived: boolean;
+      updated_at: string | null;
+      match_source: "title" | "message";
+      snippet: string | null;
+    }>
+  > {
+    return request(`/api/v1/conversations/search?q=${encodeURIComponent(query)}&limit=25`);
   },
 };

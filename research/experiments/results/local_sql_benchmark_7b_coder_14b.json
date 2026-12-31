@@ -1,0 +1,632 @@
+{
+  "qwen2.5:7b": [
+    {
+      "id": "P1",
+      "question": "Qual é o docente da EST com mais citações e quantas publicações Scopus e WoS tem?",
+      "seconds": 11.5,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT r.name, COUNT(DISTINCT p.id) AS publications_count, SUM(CASE WHEN p.is_indexed_scopus THEN 1 ELSE 0 END) AS scopus_publications, SUM(CASE WHEN p.is_indexed_wos THEN 1 ELSE 0 END) AS wos_publications, SUM(p.citations_count) AS total_citations FROM researchers r JOIN publication_authors pa ON r.id = pa.researcher_id JOIN publications p ON pa.publication_id = p.id WHERE r.school_id = (SELECT id FROM schools WHERE code = 'EST') AND r.is_active = true GROUP BY r.id, r.name ORDER BY total_citations DESC LIMIT 1",
+          "error": "Erro ao executar SQL: (psycopg.errors.UndefinedColumn) column r.is_active does not exist\nLINE 1: ...= (SELECT id FROM schools WHERE code = 'EST') AND r.is_activ...\n                                                             ^\nHINT:  Perhaps you meant to reference the column \"p.is_active\".\n[SQL: SELECT r.name, COUNT(DISTINCT p.id) AS publications_count, SUM(CASE WHEN p.is_indexed_scopus THEN 1 ELSE 0 END) AS scopus_publications, SUM(CASE WHEN p.is_indexed_wos THEN 1 ELSE 0 END) AS wos_publications, SUM(p.citations_count) AS total_citations FROM researchers r JOIN publication_authors pa ON r.id = pa.researcher_id JOIN publications p ON pa.publication_id = p.id WHERE r.school_id = (SELECT id FROM schools WHERE code = 'EST') AND r.is_active = true GROUP BY r.id, r.name ORDER BY total_citations DESC LIMIT 1]\n(Background on this error at: https://sqlalche.me/e/21/f405)",
+          "row_count": 0,
+          "sample": []
+        }
+      ],
+      "fallback_reasons": [
+        "LLM afirmou métricas sem resultado SQL válido."
+      ],
+      "answer": "A publicação com mais citações é **\"Artificial Intelligence in Pathology\"** (2019), com **249 citações**.\n\n### Top 5 Publicações Mais Citadas\n- **1. Artificial Intelligence in Pathology** (2019) — **249 citações** — Jorge Manuel Pereira Duque\n- **2. Artificial intelligence for teaching and learning in schools: The need for pedagogical intelligence** (2024) — **147 citações** · Q1 — Jorge Manuel Pereira Duque\n- **3. Artificial intelligence marketing: Chatbots** (2019) — **127 citações** — Jorge M"
+    },
+    {
+      "id": "P2",
+      "question": "Quantos investigadores com doutoramento (D) ainda não têm perfil Scopus? Separa por EST e ESG.",
+      "seconds": 4.37,
+      "stages": [
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT s.name, COUNT(DISTINCT r.id) AS count FROM researchers r JOIN schools s ON r.school_id = s.id WHERE r.category = 'Teacher' AND r.degree_code = 'D' AND r.scopus_h_index IS NULL AND s.code IN ('EST', 'ESG') GROUP BY s.name",
+          "error": null,
+          "row_count": 2,
+          "sample": [
+            {
+              "name": "Escola Superior de Gestão",
+              "count": 21
+            },
+            {
+              "name": "Escola Superior de Tecnologia",
+              "count": 14
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "Existem 21 investigadores com doutoramento (D) ainda sem perfil Scopus na Escola Superior de Gestão e 14 na Escola Superior de Tecnologia.\n\n- **Escola Superior de Gestão**: 21 investigadores\n- **Escola Superior de Tecnologia**: 14 investigadores\n\nReproducibility ID: a37aca34-e42e-4bc3-859f-6919b22e2c04\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado em `2026-12-20T23:02:38 UTC`)\n- Excel de Docentes da Intranet (`IS"
+    },
+    {
+      "id": "P3",
+      "question": "Compara o Hernâni Neto com a Delfina Ramos em número de publicações, citações, artigos Q1, Scopus e WoS.",
+      "seconds": 11.51,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT r1.name AS docente1, r2.name AS docente2, COUNT(DISTINCT p1.id) AS publications, SUM(p1.citations_count) AS citations, COUNT(DISTINCT CASE WHEN p1.quartile = 'Q1' THEN p1.id END) AS q1_publications, COUNT(DISTINCT CASE WHEN p1.is_indexed_scopus THEN p1.id END) AS scopus_publications, COUNT(DISTINCT CASE WHEN p1.is_indexed_wos THEN p1.id END) AS wos_publications FROM researchers r1 JOIN publication_authors pa1 ON r1.id = pa1.researcher_id JOIN publications p1 ON pa1.publication_id = p1.id JOIN researchers r2 ON r2.id = (SELECT id FROM researchers WHERE name ILIKE '%Delfina Ramos%' LIMIT 1) JOIN publication_authors pa2 ON r2.id = pa2.researcher_id JOIN publications p2 ON pa2.publication_id = p2.id WHERE r1.name ILIKE '%Hernâni Neto%' AND r1.is_active = true AND r2.is_active = true AND p1.is_active = true AND p2.is_active = true GROUP BY r1.name, r2.name;",
+          "error": "Erro ao executar SQL: (psycopg.errors.UndefinedColumn) column r1.is_active does not exist\nLINE 1: ... = p2.id WHERE r1.name ILIKE '%Hernâni Neto%' AND r1.is_acti...\n                                                             ^\nHINT:  Perhaps you meant to reference the column \"p1.is_active\".\n[SQL: SELECT r1.name AS docente1, r2.name AS docente2, COUNT(DISTINCT p1.id) AS publications, SUM(p1.citations_count) AS citations, COUNT(DISTINCT CASE WHEN p1.quartile = 'Q1' THEN p1.id END) AS q1_publications, COUNT(DISTINCT CASE WHEN p1.is_indexed_scopus THEN p1.id END) AS scopus_publications, COUNT(DISTINCT CASE WHEN p1.is_indexed_wos THEN p1.id END) AS wos_publications FROM researchers r1 JOIN publication_authors pa1 ON r1.id = pa1.researcher_id JOIN publications p1 ON pa1.publication_id = p1.id JOIN researchers r2 ON r2.id = (SELECT id FROM researchers WHERE name ILIKE '%%Delfina Ramos%%' LIMIT 1) JOIN publication_authors pa2 ON r2.id = pa2.researcher_id JOIN publications p2 ON pa2.publication_id = p2.id WHERE r1.name ILIKE '%%Hernâni Neto%%' AND r1.is_active = true AND r2.is_active = true AND p1.is_active = true AND p2.is_active = true GROUP BY r1.name, r2.name]\n(Background on this error at: https://sqlalche.me/e/21/f405)",
+          "row_count": 0,
+          "sample": []
+        }
+      ],
+      "fallback_reasons": [
+        "LLM afirmou métricas sem resultado SQL válido."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA\n- **Total de publicações**: 4433\n- **Indexadas Scopus**: 545 (12.3%) | **Web of Science**: 415 (9.4%)\n- **Quartis**: Q1=199, Q2=178, Q3=104, Q4=315 (sem quartil: 3637)\n- **Citações totais**: 5990 (média: 1.35) | **Open Access**: 323 (7.3%)\n- **Evolução anual**: 1991: 2, 1992: 2, 1993: 3, 1995: 3, 1996: 5, 1997: 1, 1998: 5, 1999: 8, 2000: 14, 2001: 14, 2002: 11, 2003: 12, 2004: 19, 2005: 31, 2006: 41, 2007: 42, 2008: 55, 2009: 68, 2010: 61, 2011: 108, "
+    },
+    {
+      "id": "P4",
+      "question": "Compara os índices H (Google Scholar, Scopus e WoS) do Firmino Oliveira da Silva e do Jorge Duque.",
+      "seconds": 6.53,
+      "stages": [
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT r.name, COALESCE(rs.scholar_h_index, 0) AS scholar_h_index, COALESCE(rp.scopus_h_index, 0) AS scopus_h_index, COALESCE(rw.wos_h_index, 0) AS wos_h_index FROM researchers r LEFT JOIN (SELECT researcher_id, scholar_h_index FROM researchers_h_index WHERE scholar_h_index IS NOT NULL) rs ON r.id = rs.researcher_id LEFT JOIN (SELECT researcher_id, scopus_h_index FROM researchers_h_index WHERE scopus_h_index IS NOT NULL) rp ON r.id = rp.researcher_id LEFT JOIN (SELECT researcher_id, wos_h_index FROM researchers_h_index WHERE wos_h_index IS NOT NULL) rw ON r.id = rw.researcher_id WHERE r.name ILIKE '%Firmino%' AND r.name ILIKE '%Oliveira%' AND r.name ILIKE '%Silva%' OR r.name ILIKE '%Jorge%' AND r.name ILIKE '%Duque%' AND r.is_active = true",
+          "error": "Tabela(s) não autorizada(s): researchers_h_index.",
+          "row_count": 0,
+          "sample": []
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "Não tenho acesso aos índices H dos investigadores Firmino Oliveira da Silva e Jorge Duque, pois a tabela `researchers_h_index` não está autorizada para consulta. No entanto, posso fornecer outras informações relevantes ou comparar índices de investigadores com permissão.\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado em `2026-12-20T23:02:38 UTC`)\n- Excel de Docentes da Intranet (`ISLA GAIA - Investigadores.xlsx` ·"
+    },
+    {
+      "id": "P5",
+      "question": "Qual é o tipo de publicação mais comum nas publicações que NÃO têm quartil atribuído?",
+      "seconds": 8.36,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT publication_type, COUNT(*) AS count FROM publications WHERE quartile IS NULL AND is_active = true GROUP BY publication_type ORDER BY count DESC LIMIT 1",
+          "error": "Erro ao executar SQL: (psycopg.errors.UndefinedColumn) column \"publication_type\" does not exist\nLINE 1: SELECT publication_type, COUNT(*) AS count FROM publications...\n               ^\n[SQL: SELECT publication_type, COUNT(*) AS count FROM publications WHERE quartile IS NULL AND is_active = true GROUP BY publication_type ORDER BY count DESC LIMIT 1]\n(Background on this error at: https://sqlalche.me/e/21/f405)",
+          "row_count": 0,
+          "sample": []
+        },
+        {
+          "sql": "SELECT pub_type, COUNT(*) AS count FROM publications WHERE quartile IS NULL AND is_active = true GROUP BY pub_type ORDER BY count DESC LIMIT 1",
+          "error": null,
+          "row_count": 1,
+          "sample": [
+            {
+              "pub_type": "Conference paper",
+              "count": 1111
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "**O tipo de publicação mais comum nas publicações que não têm quartil atribuído é \"Conference paper\" (artigo de conferência), com 1111 publicações.**\n\nReproducibility ID: `a37aca34-e42e-4bc3-859f-6919b22e2c04`\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado em `2026-12-20T23:02:38 UTC`)\n- Excel de Docentes da Intranet (`ISLA GAIA - Investigadores.xlsx` · versão `399cbf855257` · 121 registos · atualizado em `2026-11"
+    },
+    {
+      "id": "P6",
+      "question": "Quantos estudantes (Student) do Excel da intranet têm pelo menos 1 publicação ligada na base de dados?",
+      "seconds": 5.4,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT COUNT(DISTINCT r.id) FROM researchers r JOIN publication_authors pa ON r.id = pa.researcher_id WHERE r.category = 'Student' AND r.is_active = true",
+          "error": "Erro ao executar SQL: (psycopg.errors.UndefinedColumn) column r.is_active does not exist\nLINE 1: ...pa.researcher_id WHERE r.category = 'Student' AND r.is_activ...\n                                                             ^\n[SQL: SELECT COUNT(DISTINCT r.id) FROM researchers r JOIN publication_authors pa ON r.id = pa.researcher_id WHERE r.category = 'Student' AND r.is_active = true]\n(Background on this error at: https://sqlalche.me/e/21/f405)",
+          "row_count": 0,
+          "sample": []
+        }
+      ],
+      "fallback_reasons": [
+        "LLM afirmou métricas sem resultado SQL válido."
+      ],
+      "answer": "**Total de investigadores correspondentes**: 20\n- **Por escola**: EST: 15, ESG: 5\n- **Por categoria**: Student: 20\n- **Por grau**: M: 5, L: 15\n\n### Investigadores\n- **Amina Toumia** (EST · Student · grau `M`)\n- **André Neves** (EST · Student · grau `L`)\n- **Beatriz Ferreira** (ESG · Student · grau `L`)\n- **Bernardo Veiga** (ESG · Student · grau `L`)\n- **Carlos Tato** (EST · Student · grau `L`)\n- **Douglas Santos** (EST · Student · grau `L`)\n- **Ernesto Silva** (EST · Student · grau `M`)\n- **Gabr"
+    },
+    {
+      "id": "P7",
+      "question": "Compara o total de publicações Q1 ou Q2 da ESG nos últimos 5 anos (2022-2026) com os 5 anos anteriores (2017-2021).",
+      "seconds": 10.78,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT COUNT(DISTINCT p.id) AS total_publications, CASE WHEN p.quartile IN ('Q1', 'Q2') THEN 'Q1_Q2' ELSE 'Outros' END AS quartile_group FROM publications p JOIN publication_authors pa ON p.id = pa.publication_id JOIN researchers r ON pa.researcher_id = r.id JOIN schools s ON r.school_id = s.id WHERE s.code = 'ESG' AND p.is_active = true AND p.year BETWEEN 2022 AND 2026 GROUP BY quartile_group UNION ALL SELECT COUNT(DISTINCT p.id) AS total_publications, CASE WHEN p.quartile IN ('Q1', 'Q2') THEN 'Q1_Q2' ELSE 'Outros' END AS quartile_group FROM publications p JOIN publication_authors pa ON p.id = pa.publication_id JOIN researchers r ON pa.researcher_id = r.id JOIN schools s ON r.school_id = s.id WHERE s.code = 'ESG' AND p.is_active = true AND p.year BETWEEN 2017 AND 2021 GROUP BY quartile_group",
+          "error": null,
+          "row_count": 4,
+          "sample": [
+            {
+              "total_publications": 380,
+              "quartile_group": "Outros"
+            },
+            {
+              "total_publications": 66,
+              "quartile_group": "Q1_Q2"
+            },
+            {
+              "total_publications": 258,
+              "quartile_group": "Outros"
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [
+        "LLM citou números ausentes dos resultados das ferramentas: ['446', '77', '369']"
+      ],
+      "answer": "### Produção Científica da ESG (2022–2026)\n- **Total de publicações**: 446\n- **Indexadas Scopus**: 71 (15.9%) | **Web of Science**: 42 (9.4%)\n- **Quartis**: Q1=22, Q2=44, Q3=9, Q4=23 (sem quartil: 348)\n- **Citações totais**: 488 (média: 1.09) | **Open Access**: 49 (11.0%)\n- **Evolução anual**: 2022: 80, 2023: 106, 2024: 87, 2025: 104, 2026: 69\n- **Tipos de publicação**: Magazine article: 98, Journal article: 92, Book chapter: 67, Conference paper: 31, Thesis / Dissertation: 28, Journal article -"
+    },
+    {
+      "id": "P8",
+      "question": "Lista os 4 artigos registados para o ano de 2027 com o respetivo título, tipo de publicação e autores.",
+      "seconds": 5.31,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT p.title, p.pub_type, r.name FROM publications p JOIN publication_authors pa ON p.id = pa.publication_id JOIN researchers r ON pa.researcher_id = r.id WHERE p.year = 2027 AND p.pub_type = 'Article' AND r.category = 'Teacher' AND p.is_active = true GROUP BY p.title, p.pub_type, r.name ORDER BY p.title LIMIT 4",
+          "error": null,
+          "row_count": 0,
+          "sample": []
+        }
+      ],
+      "fallback_reasons": [
+        "LLM citou números ausentes dos resultados das ferramentas: ['20', '26']"
+      ],
+      "answer": "### Produção Científica Institucional — ISLA (2027–2027)\n- **Total de publicações**: 4\n- **Indexadas Scopus**: 0 (0.0%) | **Web of Science**: 0 (0.0%)\n- **Quartis**: Q1=0, Q2=0, Q3=0, Q4=1 (sem quartil: 3)\n- **Citações totais**: 0 (média: 0.0) | **Open Access**: 0 (0.0%)\n- **Evolução anual**: 2027: 4\n- **Tipos de publicação**: Conference abstract: 3, Conference paper: 1\n- **Comparação por escola**: EST: 4 pub. (Scopus: 0, WoS: 0, Q1+Q2: 0, OA: 0) | ESG: 0 pub. (Scopus: 0, WoS: 0, Q1+Q2: 0, OA: 0"
+    },
+    {
+      "id": "P9",
+      "question": "Qual é a revista ou conferência onde o ISLA publicou mais artigos indexados na Scopus?",
+      "seconds": 3.29,
+      "stages": [
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT p.journal_name, COUNT(*) AS count FROM publications p JOIN publication_authors pa ON p.id = pa.publication_id WHERE p.is_indexed_scopus = true AND p.pub_type = 'Article' GROUP BY p.journal_name ORDER BY count DESC LIMIT 1;",
+          "error": null,
+          "row_count": 0,
+          "sample": []
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "A consulta realizada não retornou nenhum resultado, o que pode indicar que o ISLA não publicou artigos indexados na Scopus em nenhuma revista ou conferência específica até ao momento. Verifique se há publicações recentes ou contacte a equipa responsável pelo ISLA para obter mais informações.\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado em `2026-12-20T23:02:38 UTC`)\n- Excel de Docentes da Intranet (`ISLA GAIA - I"
+    },
+    {
+      "id": "P10",
+      "question": "Quantos prémios Nobel tem o ISLA?",
+      "seconds": 1.82,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA\n- **Total de publicações**: 4433\n- **Indexadas Scopus**: 545 (12.3%) | **Web of Science**: 415 (9.4%)\n- **Quartis**: Q1=199, Q2=178, Q3=104, Q4=315 (sem quartil: 3637)\n- **Citações totais**: 5990 (média: 1.35) | **Open Access**: 323 (7.3%)\n- **Evolução anual**: 1991: 2, 1992: 2, 1993: 3, 1995: 3, 1996: 5, 1997: 1, 1998: 5, 1999: 8, 2000: 14, 2001: 14, 2002: 11, 2003: 12, 2004: 19, 2005: 31, 2006: 41, 2007: 42, 2008: 55, 2009: 68, 2010: 61, 2011: 108, "
+    }
+  ],
+  "qwen2.5-coder:7b": [
+    {
+      "id": "P1",
+      "question": "Qual é o docente da EST com mais citações e quantas publicações Scopus e WoS tem?",
+      "seconds": 7.94,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "A publicação com mais citações é **\"Artificial Intelligence in Pathology\"** (2019), com **249 citações**.\n\n### Top 5 Publicações Mais Citadas\n- **1. Artificial Intelligence in Pathology** (2019) — **249 citações** — Jorge Manuel Pereira Duque\n- **2. Artificial intelligence for teaching and learning in schools: The need for pedagogical intelligence** (2024) — **147 citações** · Q1 — Jorge Manuel Pereira Duque\n- **3. Artificial intelligence marketing: Chatbots** (2019) — **127 citações** — Jorge M"
+    },
+    {
+      "id": "P2",
+      "question": "Quantos investigadores com doutoramento (D) ainda não têm perfil Scopus? Separa por EST e ESG.",
+      "seconds": 1.74,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "**Total de investigadores correspondentes**: 34\n- **Por escola**: ESG: 21, EST: 13\n- **Por categoria**: Teacher: 34\n- **Por grau**: D: 34\n\n### Investigadores\n- **Alexandra Maria de Almeida Matos Pereira** (ESG · Teacher · grau `D`)\n- **Ana Patrícia de Faria Guimarães Cardoso** (ESG · Teacher · grau `D`)\n- **Ana Paula Gomes de Sousa Pinto Guimarães** (EST · Teacher · grau `D`)\n- **António Carlos Vieira Cardoso Ferreira** (ESG · Teacher · grau `D`)\n- **António Manuel de Andrêa Lencastre Godinho** "
+    },
+    {
+      "id": "P3",
+      "question": "Compara o Hernâni Neto com a Delfina Ramos em número de publicações, citações, artigos Q1, Scopus e WoS.",
+      "seconds": 8.47,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA\n- **Total de publicações**: 4433\n- **Indexadas Scopus**: 545 (12.3%) | **Web of Science**: 415 (9.4%)\n- **Quartis**: Q1=199, Q2=178, Q3=104, Q4=315 (sem quartil: 3637)\n- **Citações totais**: 5990 (média: 1.35) | **Open Access**: 323 (7.3%)\n- **Evolução anual**: 1991: 2, 1992: 2, 1993: 3, 1995: 3, 1996: 5, 1997: 1, 1998: 5, 1999: 8, 2000: 14, 2001: 14, 2002: 11, 2003: 12, 2004: 19, 2005: 31, 2006: 41, 2007: 42, 2008: 55, 2009: 68, 2010: 61, 2011: 108, "
+    },
+    {
+      "id": "P4",
+      "question": "Compara os índices H (Google Scholar, Scopus e WoS) do Firmino Oliveira da Silva e do Jorge Duque.",
+      "seconds": 3.8,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "**Total de investigadores correspondentes**: 121\n- **Por escola**: EST: 58, ESG: 63\n- **Por categoria**: Teacher: 101, Student: 20\n- **Por grau**: L: 32, M: 41, D: 47, N: 1\n\n### Investigadores\n- **Acácio Lopes Silva Amorim** (EST · Teacher · grau `L`)\n- **Alberto Manuel Correia dos Santos Silveira** (ESG · Teacher · grau `M`)\n- **Alexandra Maria de Almeida Matos Pereira** (ESG · Teacher · grau `D`)\n- **Amina Toumia** (EST · Student · grau `M`)\n- **Ana Diogo** (ESG · Teacher · grau `D`)\n- **Ana P"
+    },
+    {
+      "id": "P5",
+      "question": "Qual é o tipo de publicação mais comum nas publicações que NÃO têm quartil atribuído?",
+      "seconds": 1.18,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA\n- **Total de publicações**: 4433\n- **Indexadas Scopus**: 545 (12.3%) | **Web of Science**: 415 (9.4%)\n- **Quartis**: Q1=199, Q2=178, Q3=104, Q4=315 (sem quartil: 3637)\n- **Citações totais**: 5990 (média: 1.35) | **Open Access**: 323 (7.3%)\n- **Evolução anual**: 1991: 2, 1992: 2, 1993: 3, 1995: 3, 1996: 5, 1997: 1, 1998: 5, 1999: 8, 2000: 14, 2001: 14, 2002: 11, 2003: 12, 2004: 19, 2005: 31, 2006: 41, 2007: 42, 2008: 55, 2009: 68, 2010: 61, 2011: 108, "
+    },
+    {
+      "id": "P6",
+      "question": "Quantos estudantes (Student) do Excel da intranet têm pelo menos 1 publicação ligada na base de dados?",
+      "seconds": 1.56,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "**Total de investigadores correspondentes**: 20\n- **Por escola**: EST: 15, ESG: 5\n- **Por categoria**: Student: 20\n- **Por grau**: M: 5, L: 15\n\n### Investigadores\n- **Amina Toumia** (EST · Student · grau `M`)\n- **André Neves** (EST · Student · grau `L`)\n- **Beatriz Ferreira** (ESG · Student · grau `L`)\n- **Bernardo Veiga** (ESG · Student · grau `L`)\n- **Carlos Tato** (EST · Student · grau `L`)\n- **Douglas Santos** (EST · Student · grau `L`)\n- **Ernesto Silva** (EST · Student · grau `M`)\n- **Gabr"
+    },
+    {
+      "id": "P7",
+      "question": "Compara o total de publicações Q1 ou Q2 da ESG nos últimos 5 anos (2022-2026) com os 5 anos anteriores (2017-2021).",
+      "seconds": 2.62,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica da ESG (2022–2026)\n- **Total de publicações**: 446\n- **Indexadas Scopus**: 71 (15.9%) | **Web of Science**: 42 (9.4%)\n- **Quartis**: Q1=22, Q2=44, Q3=9, Q4=23 (sem quartil: 348)\n- **Citações totais**: 488 (média: 1.09) | **Open Access**: 49 (11.0%)\n- **Evolução anual**: 2022: 80, 2023: 106, 2024: 87, 2025: 104, 2026: 69\n- **Tipos de publicação**: Magazine article: 98, Journal article: 92, Book chapter: 67, Conference paper: 31, Thesis / Dissertation: 28, Journal article -"
+    },
+    {
+      "id": "P8",
+      "question": "Lista os 4 artigos registados para o ano de 2027 com o respetivo título, tipo de publicação e autores.",
+      "seconds": 2.48,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA (2027–2027)\n- **Total de publicações**: 4\n- **Indexadas Scopus**: 0 (0.0%) | **Web of Science**: 0 (0.0%)\n- **Quartis**: Q1=0, Q2=0, Q3=0, Q4=1 (sem quartil: 3)\n- **Citações totais**: 0 (média: 0.0) | **Open Access**: 0 (0.0%)\n- **Evolução anual**: 2027: 4\n- **Tipos de publicação**: Conference abstract: 3, Conference paper: 1\n- **Comparação por escola**: EST: 4 pub. (Scopus: 0, WoS: 0, Q1+Q2: 0, OA: 0) | ESG: 0 pub. (Scopus: 0, WoS: 0, Q1+Q2: 0, OA: 0"
+    },
+    {
+      "id": "P9",
+      "question": "Qual é a revista ou conferência onde o ISLA publicou mais artigos indexados na Scopus?",
+      "seconds": 1.44,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA\n- **Total de publicações**: 4433\n- **Indexadas Scopus**: 545 (12.3%) | **Web of Science**: 415 (9.4%)\n- **Quartis**: Q1=199, Q2=178, Q3=104, Q4=315 (sem quartil: 3637)\n- **Citações totais**: 5990 (média: 1.35) | **Open Access**: 323 (7.3%)\n- **Evolução anual**: 1991: 2, 1992: 2, 1993: 3, 1995: 3, 1996: 5, 1997: 1, 1998: 5, 1999: 8, 2000: 14, 2001: 14, 2002: 11, 2003: 12, 2004: 19, 2005: 31, 2006: 41, 2007: 42, 2008: 55, 2009: 68, 2010: 61, 2011: 108, "
+    },
+    {
+      "id": "P10",
+      "question": "Quantos prémios Nobel tem o ISLA?",
+      "seconds": 0.81,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA\n- **Total de publicações**: 4433\n- **Indexadas Scopus**: 545 (12.3%) | **Web of Science**: 415 (9.4%)\n- **Quartis**: Q1=199, Q2=178, Q3=104, Q4=315 (sem quartil: 3637)\n- **Citações totais**: 5990 (média: 1.35) | **Open Access**: 323 (7.3%)\n- **Evolução anual**: 1991: 2, 1992: 2, 1993: 3, 1995: 3, 1996: 5, 1997: 1, 1998: 5, 1999: 8, 2000: 14, 2001: 14, 2002: 11, 2003: 12, 2004: 19, 2005: 31, 2006: 41, 2007: 42, 2008: 55, 2009: 68, 2010: 61, 2011: 108, "
+    }
+  ],
+  "hf.co/bartowski/Qwen2.5-14B-Instruct-GGUF:IQ4_XS": [
+    {
+      "id": "P1",
+      "question": "Qual é o docente da EST com mais citações e quantas publicações Scopus e WoS tem?",
+      "seconds": 66.03,
+      "stages": [
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT r.id, r.name, SUM(p.citations_count) AS total_citations, COUNT(DISTINCT p.id) AS total_publications FROM researchers r JOIN publication_authors pa ON r.id = pa.researcher_id JOIN publications p ON pa.publication_id = p.id WHERE r.school_id = (SELECT id FROM schools WHERE code = 'EST') AND r.category = 'Teacher' AND p.is_active = true GROUP BY r.id, r.name ORDER BY total_citations DESC LIMIT 1",
+          "error": null,
+          "row_count": 1,
+          "sample": [
+            {
+              "id": "c7d3e721-3a6f-4ba4-b8d3-bfed39caff64",
+              "name": "Jorge Manuel Pereira Duque",
+              "total_citations": 810,
+              "total_publications": 46
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "**O docente da EST com mais citações é Jorge Manuel Pereira Duque, com um total de 810 citações e 46 publicações Scopus e WoS.**\n\n- **Citações totais:** 810\n- **Publicações Scopus e WoS:** 46\n\n*Fonte: Portal Científico do ISLA (API) e Excel de Docentes da Intranet, sincronizados em 2026-12-20T23:02:38.288479+00:00 e 2026-11-26T22:31:53.951145+00:00, respectivamente.*\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado "
+    },
+    {
+      "id": "P2",
+      "question": "Quantos investigadores com doutoramento (D) ainda não têm perfil Scopus? Separa por EST e ESG.",
+      "seconds": 9.06,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "**Total de investigadores correspondentes**: 34\n- **Por escola**: ESG: 21, EST: 13\n- **Por categoria**: Teacher: 34\n- **Por grau**: D: 34\n\n### Investigadores\n- **Alexandra Maria de Almeida Matos Pereira** (ESG · Teacher · grau `D`)\n- **Ana Patrícia de Faria Guimarães Cardoso** (ESG · Teacher · grau `D`)\n- **Ana Paula Gomes de Sousa Pinto Guimarães** (EST · Teacher · grau `D`)\n- **António Carlos Vieira Cardoso Ferreira** (ESG · Teacher · grau `D`)\n- **António Manuel de Andrêa Lencastre Godinho** "
+    },
+    {
+      "id": "P3",
+      "question": "Compara o Hernâni Neto com a Delfina Ramos em número de publicações, citações, artigos Q1, Scopus e WoS.",
+      "seconds": 57.26,
+      "stages": [
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT r.name, COUNT(DISTINCT p.id) AS num_publications, SUM(p.citations_count) AS total_citations, COUNT(DISTINCT CASE WHEN p.quartile = 'Q1' THEN p.id END) AS q1_publications, COUNT(DISTINCT CASE WHEN p.is_indexed_scopus THEN p.id END) AS scopus_publications, COUNT(DISTINCT CASE WHEN p.is_indexed_wos THEN p.id END) AS wos_publications FROM researchers r JOIN publication_authors pa ON r.id = pa.researcher_id JOIN publications p ON pa.publication_id = p.id WHERE r.name ILIKE '%Hernâni%' AND r.name ILIKE '%Neto%' OR r.name ILIKE '%Delfina%' AND r.name ILIKE '%Ramos%' AND p.is_active = true GROUP BY r.name",
+          "error": null,
+          "row_count": 2,
+          "sample": [
+            {
+              "name": "Delfina Gabriela Garrido Ramos",
+              "num_publications": 54,
+              "total_citations": 191,
+              "q1_publications": 2,
+              "scopus_publications": 11,
+              "wos_publications": 6
+            },
+            {
+              "name": "Hernâni Artur Veloso Neto",
+              "num_publications": 178,
+              "total_citations": 21,
+              "q1_publications": 2,
+              "scopus_publications": 5,
+              "wos_publications": 18
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "**Comparação entre Hernâni Neto e Delfina Ramos:**\n\n- **Número de Publicações:**\n  - Hernâni Neto: 178\n  - Delfina Ramos: 54\n\n- **Total de Citações:**\n  - Hernâni Neto: 21\n  - Delfina Ramos: 191\n\n- **Artigos Q1:**\n  - Hernâni Neto: 2\n  - Delfina Ramos: 2\n\n- **Publicações Indexadas no Scopus:**\n  - Hernâni Neto: 5\n  - Delfina Ramos: 11\n\n- **Publicações Indexadas no WoS:**\n  - Hernâni Neto: 18\n  - Delfina Ramos: 6\n\nHernâni Neto tem mais publicações e publicações indexadas no WoS, enquanto Delfina "
+    },
+    {
+      "id": "P4",
+      "question": "Compara os índices H (Google Scholar, Scopus e WoS) do Firmino Oliveira da Silva e do Jorge Duque.",
+      "seconds": 36.22,
+      "stages": [
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT r.name, r.google_scholar_id, r.scholar_h_index, r.scopus_author_id, r.scopus_h_index, r.wos_researcher_id, r.wos_h_index FROM researchers r WHERE r.name ILIKE '%Firmino%' AND r.name ILIKE '%Oliveira%' AND r.name ILIKE '%Silva%' OR r.name ILIKE '%Jorge%' AND r.name ILIKE '%Duque%'",
+          "error": null,
+          "row_count": 2,
+          "sample": [
+            {
+              "name": "Firmino Oliveira da Silva",
+              "google_scholar_id": "I8ctebsAAAAJ",
+              "scholar_h_index": 8,
+              "scopus_author_id": "56014653800",
+              "scopus_h_index": 5,
+              "wos_researcher_id": "HMD-4337-2023",
+              "wos_h_index": 1
+            },
+            {
+              "name": "Jorge Manuel Pereira Duque",
+              "google_scholar_id": "cb1v_IUAAAAJ",
+              "scholar_h_index": 9,
+              "scopus_author_id": null,
+              "scopus_h_index": null,
+              "wos_researcher_id": "HKM-5467-2023",
+              "wos_h_index": 3
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "**Índices H de Firmino Oliveira da Silva e Jorge Duque:**\n\n- **Firmino Oliveira da Silva:**\n  - Google Scholar: 8\n  - Scopus: 5\n  - WoS: 1\n\n- **Jorge Duque:**\n  - Google Scholar: 9\n  - Scopus: Não disponível\n  - WoS: 3\n\nJorge Duque não tem um ID Scopus associado, por isso o índice H para Scopus não está disponível para ele.\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado em `2026-12-20T23:02:38 UTC`)\n- Excel de Doc"
+    },
+    {
+      "id": "P5",
+      "question": "Qual é o tipo de publicação mais comum nas publicações que NÃO têm quartil atribuído?",
+      "seconds": 18.81,
+      "stages": [
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT pub_type, COUNT(*) AS count FROM publications WHERE quartile IS NULL AND is_active = true GROUP BY pub_type ORDER BY count DESC LIMIT 1",
+          "error": null,
+          "row_count": 1,
+          "sample": [
+            {
+              "pub_type": "Conference paper",
+              "count": 1111
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "**O tipo de publicação mais comum nas publicações que NÃO têm quartil atribuído é \"Conference paper\".**\n\n- Tipo de publicação: Conference paper\n- Contagem: 1.111\n\nEste resultado foi obtido considerando todas as publicações sem quartil atribuído.\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado em `2026-12-20T23:02:38 UTC`)\n- Excel de Docentes da Intranet (`ISLA GAIA - Investigadores.xlsx` · versão `399cbf855257` · 1"
+    },
+    {
+      "id": "P6",
+      "question": "Quantos estudantes (Student) do Excel da intranet têm pelo menos 1 publicação ligada na base de dados?",
+      "seconds": 44.27,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT COUNT(DISTINCT r.id) FROM researchers r JOIN publication_authors ra ON r.id = ra.researcher_id JOIN publications p ON ra.publication_id = p.id WHERE r.category = 'Student' AND p.is_active = true AND r.is_active = true AND r.degree_code IN ('D', 'M', 'L', 'N')",
+          "error": "Erro ao executar SQL: (psycopg.errors.UndefinedColumn) column r.is_active does not exist\nLINE 1: ...r.category = 'Student' AND p.is_active = true AND r.is_activ...\n                                                             ^\nHINT:  Perhaps you meant to reference the column \"p.is_active\".\n[SQL: SELECT COUNT(DISTINCT r.id) FROM researchers r JOIN publication_authors ra ON r.id = ra.researcher_id JOIN publications p ON ra.publication_id = p.id WHERE r.category = 'Student' AND p.is_active = true AND r.is_active = true AND r.degree_code IN ('D', 'M', 'L', 'N')]\n(Background on this error at: https://sqlalche.me/e/21/f405)",
+          "row_count": 0,
+          "sample": []
+        },
+        {
+          "sql": "SELECT COUNT(DISTINCT r.id) FROM researchers r JOIN publication_authors ra ON r.id = ra.researcher_id JOIN publications p ON ra.publication_id = p.id WHERE r.category = 'Student' AND p.is_active = true AND r.degree_code IN ('D', 'M', 'L', 'N')",
+          "error": null,
+          "row_count": 1,
+          "sample": [
+            {
+              "count": 0
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "**Não há estudantes (Student) do Excel da intranet com pelo menos 1 publicação ligada na base de dados.**\n\n- Estudantes com publicações: 0\n- Total de estudantes: 121\n\n**Reproducibility ID:** 2026-12-20T23:02:38.288479+00:00\n\n**Fontes utilizadas**:\n- Portal Científico do ISLA (API) (`/api/powerbi/publications` · versão `66` · 4433 registos · atualizado em `2026-12-20T23:02:38 UTC`)\n- Excel de Docentes da Intranet (`ISLA GAIA - Investigadores.xlsx` · versão `399cbf855257` · 121 registos · atualiza"
+    },
+    {
+      "id": "P7",
+      "question": "Compara o total de publicações Q1 ou Q2 da ESG nos últimos 5 anos (2022-2026) com os 5 anos anteriores (2017-2021).",
+      "seconds": 52.83,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT year, COUNT(DISTINCT p.id) AS publications_count FROM publications p JOIN publication_authors pa ON p.id = pa.publication_id JOIN researchers r ON pa.researcher_id = r.id JOIN schools s ON r.school_id = s.id WHERE s.code = 'ESG' AND (quartile = 'Q1' OR quartile = 'Q2') AND year BETWEEN 2017 AND 2026 GROUP BY year ORDER BY year",
+          "error": null,
+          "row_count": 9,
+          "sample": [
+            {
+              "year": 2017,
+              "publications_count": 1
+            },
+            {
+              "year": 2019,
+              "publications_count": 1
+            },
+            {
+              "year": 2020,
+              "publications_count": 4
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [
+        "LLM citou números ausentes dos resultados das ferramentas: ['56']"
+      ],
+      "answer": "### Produção Científica da ESG (2022–2026)\n- **Total de publicações**: 446\n- **Indexadas Scopus**: 71 (15.9%) | **Web of Science**: 42 (9.4%)\n- **Quartis**: Q1=22, Q2=44, Q3=9, Q4=23 (sem quartil: 348)\n- **Citações totais**: 488 (média: 1.09) | **Open Access**: 49 (11.0%)\n- **Evolução anual**: 2022: 80, 2023: 106, 2024: 87, 2025: 104, 2026: 69\n- **Tipos de publicação**: Magazine article: 98, Journal article: 92, Book chapter: 67, Conference paper: 31, Thesis / Dissertation: 28, Journal article -"
+    },
+    {
+      "id": "P8",
+      "question": "Lista os 4 artigos registados para o ano de 2027 com o respetivo título, tipo de publicação e autores.",
+      "seconds": 9.35,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA (2027–2027)\n- **Total de publicações**: 4\n- **Indexadas Scopus**: 0 (0.0%) | **Web of Science**: 0 (0.0%)\n- **Quartis**: Q1=0, Q2=0, Q3=0, Q4=1 (sem quartil: 3)\n- **Citações totais**: 0 (média: 0.0) | **Open Access**: 0 (0.0%)\n- **Evolução anual**: 2027: 4\n- **Tipos de publicação**: Conference abstract: 3, Conference paper: 1\n- **Comparação por escola**: EST: 4 pub. (Scopus: 0, WoS: 0, Q1+Q2: 0, OA: 0) | ESG: 0 pub. (Scopus: 0, WoS: 0, Q1+Q2: 0, OA: 0"
+    },
+    {
+      "id": "P9",
+      "question": "Qual é a revista ou conferência onde o ISLA publicou mais artigos indexados na Scopus?",
+      "seconds": 89.13,
+      "stages": [
+        "A executar run_readonly_sql...",
+        "A executar run_readonly_sql...",
+        "A executar run_readonly_sql..."
+      ],
+      "sql_calls": [
+        {
+          "sql": "SELECT publications.title, publications.journal_name, COUNT(*) AS count FROM publications JOIN publication_authors ON publications.id = publication_authors.publication_id WHERE publications.is_indexed_scopus = true GROUP BY publications.title, publications.journal_name ORDER BY count DESC LIMIT 1",
+          "error": null,
+          "row_count": 1,
+          "sample": [
+            {
+              "title": "Portuguese social solidarity cooperatives between recovery and resilience in the context of covid-19: preliminary results of the COOPVID Project",
+              "journal_name": null,
+              "count": 13
+            }
+          ]
+        },
+        {
+          "sql": "SELECT publications.journal_name, COUNT(*) AS count FROM publications JOIN publication_authors ON publications.id = publication_authors.publication_id WHERE publications.is_indexed_scopus = true AND publications.is_active = true GROUP BY publications.journal_name ORDER BY count DESC LIMIT 1",
+          "error": null,
+          "row_count": 1,
+          "sample": [
+            {
+              "journal_name": null,
+              "count": 826
+            }
+          ]
+        },
+        {
+          "sql": "SELECT journal_name, COUNT(*) AS count FROM publications WHERE is_indexed_scopus = true AND is_active = true GROUP BY journal_name ORDER BY count DESC LIMIT 1",
+          "error": null,
+          "row_count": 1,
+          "sample": [
+            {
+              "journal_name": null,
+              "count": 545
+            }
+          ]
+        }
+      ],
+      "fallback_reasons": [],
+      "answer": "A consulta retornou que a maioria das publicações indexadas na Scopus não está associada a um nome específico de revista ou conferência, o que indica que a informação pode estar incompleta ou não está sendo filtrada corretamente. No entanto, a contagem total de publicações indexadas na Scopus é de 545.\n\nPara obter a informação mais precisa sobre a revista ou conferência onde o ISLA publicou mais artigos indexados na Scopus, precisamos de uma consulta mais detalhada que inclua o nome específico d"
+    },
+    {
+      "id": "P10",
+      "question": "Quantos prémios Nobel tem o ISLA?",
+      "seconds": 7.06,
+      "stages": [
+        "A calcular resposta determinística em SQL..."
+      ],
+      "sql_calls": [],
+      "fallback_reasons": [
+        "LLM respondeu a pedido analítico/autoria sem invocar ferramentas estruturadas."
+      ],
+      "answer": "### Produção Científica Institucional — ISLA\n- **Total de publicações**: 4433\n- **Indexadas Scopus**: 545 (12.3%) | **Web of Science**: 415 (9.4%)\n- **Quartis**: Q1=199, Q2=178, Q3=104, Q4=315 (sem quartil: 3637)\n- **Citações totais**: 5990 (média: 1.35) | **Open Access**: 323 (7.3%)\n- **Evolução anual**: 1991: 2, 1992: 2, 1993: 3, 1995: 3, 1996: 5, 1997: 1, 1998: 5, 1999: 8, 2000: 14, 2001: 14, 2002: 11, 2003: 12, 2004: 19, 2005: 31, 2006: 41, 2007: 42, 2008: 55, 2009: 68, 2010: 61, 2011: 108, "
+    }
+  ]
+}

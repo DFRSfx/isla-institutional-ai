@@ -11,9 +11,12 @@ import {
 import { ApiError, api, type EmbeddingIndexStatus } from "@/services/api";
 import type {
   AuditLogItem,
+  DataQualityReport,
   ExcelImportRecord,
   ExcelPreviewResponse,
+  FeedbackSummary,
   PendingAuthorMatch,
+  ProductionMetrics,
   SourceSnapshot,
   UserProfile,
 } from "@/types/api";
@@ -40,6 +43,9 @@ export function AdminPage({ user, mode }: AdminPageProps) {
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [embeddingStatus, setEmbeddingStatus] = useState<EmbeddingIndexStatus | null>(null);
+  const [dataQuality, setDataQuality] = useState<DataQualityReport | null>(null);
+  const [prodMetrics, setProdMetrics] = useState<ProductionMetrics | null>(null);
+  const [fbSummary, setFbSummary] = useState<FeedbackSummary | null>(null);
 
   const refreshData = useCallback(async () => {
     try {
@@ -48,16 +54,22 @@ export function AdminPage({ user, mode }: AdminPageProps) {
       } else {
         setSnapshots(await api.listSnapshots());
         if (isAdmin) {
-          const [imp, usrs, pending, emb] = await Promise.all([
+          const [imp, usrs, pending, emb, dq, pm, fbs] = await Promise.all([
             api.listExcelImports(),
             api.listUsers(),
             api.listPendingAuthorMatches(),
             api.getEmbeddingsStatus(),
+            api.getDataQuality().catch(() => null),
+            api.getProductionMetrics().catch(() => null),
+            api.getFeedbackSummary().catch(() => null),
           ]);
           setImports(imp);
           setUsersList(usrs);
           setPendingMatches(pending);
           setEmbeddingStatus(emb);
+          setDataQuality(dq);
+          setProdMetrics(pm);
+          setFbSummary(fbs);
         }
       }
     } catch (err) {
@@ -212,7 +224,12 @@ export function AdminPage({ user, mode }: AdminPageProps) {
             ? "Correspondência validada manualmente."
             : "Hipótese rejeitada e marcada sem correspondência.",
       });
-      await refreshData();
+      setPendingMatches((prev) => prev.filter((m) => m.authorship_id !== item.authorship_id));
+      setDataQuality((prev) =>
+        prev
+          ? { ...prev, pending_author_matches: Math.max(0, prev.pending_author_matches - 1) }
+          : prev,
+      );
     } catch (err) {
       setFeedback({
         type: "err",
@@ -673,6 +690,7 @@ export function AdminPage({ user, mode }: AdminPageProps) {
                 type="password"
                 required
                 minLength={8}
+                autoComplete="new-password"
                 placeholder="Password (min. 8)"
                 value={newUserPassword}
                 onChange={(e) => setNewUserPassword(e.target.value)}
@@ -723,6 +741,113 @@ export function AdminPage({ user, mode }: AdminPageProps) {
               ))}
             </div>
           </div>
+
+          {dataQuality && (
+            <div className="rounded-2xl border border-neutral-800 bg-[#1a1a1a] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">Qualidade de Dados na Origem</h2>
+                <span className="font-mono text-[10px] text-neutral-500">
+                  Portal v{dataQuality.portal_version ?? "?"} · {dataQuality.total_active_publications} pub. ativas
+                </span>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                  <div className="text-[10px] font-mono uppercase text-neutral-500">Ano futuro (&gt;{dataQuality.reference_year})</div>
+                  <div className="text-lg font-semibold text-amber-300 mt-0.5">{dataQuality.future_dated_publications}</div>
+                </div>
+                <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                  <div className="text-[10px] font-mono uppercase text-neutral-500">Sem quartil</div>
+                  <div className="text-lg font-semibold text-white mt-0.5">{dataQuality.missing_quartile_count}</div>
+                  <div className="text-[10px] font-mono text-neutral-500">{dataQuality.missing_quartile_pct}%</div>
+                </div>
+                <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                  <div className="text-[10px] font-mono uppercase text-neutral-500">Doc. D sem Scopus</div>
+                  <div className="text-lg font-semibold text-amber-300 mt-0.5">{dataQuality.phd_teachers_missing_scopus_total}</div>
+                  <div className="text-[10px] font-mono text-neutral-500">
+                    {Object.entries(dataQuality.phd_teachers_missing_scopus_by_school)
+                      .map(([k, v]) => `${k}: ${v}`)
+                      .join(" · ")}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                  <div className="text-[10px] font-mono uppercase text-neutral-500">Estudantes c/ pub.</div>
+                  <div className="text-lg font-semibold text-white mt-0.5">
+                    {dataQuality.students_with_linked_publications}/{dataQuality.total_students}
+                  </div>
+                  <div className="text-[10px] font-mono text-neutral-500">
+                    {dataQuality.pending_author_matches} matches pendentes
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {(prodMetrics || fbSummary) && (
+            <div className="rounded-2xl border border-neutral-800 bg-[#1a1a1a] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-white">Observabilidade, Custos &amp; Feedback</h2>
+                {prodMetrics && (
+                  <span
+                    className={`font-mono text-[10px] px-2 py-0.5 rounded-full ${
+                      prodMetrics.ollama.status === "ok"
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-red-500/15 text-red-300"
+                    }`}
+                  >
+                    Ollama: {prodMetrics.ollama.status} ({prodMetrics.ollama.latency_ms}ms)
+                  </span>
+                )}
+              </div>
+              {prodMetrics && (
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                  <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                    <div className="text-[10px] font-mono uppercase text-neutral-500">Taxa erro / fallback</div>
+                    <div className="text-lg font-semibold text-white mt-0.5">
+                      {prodMetrics.error_rate_pct}% / {prodMetrics.fallback_rate_pct}%
+                    </div>
+                    <div className="text-[10px] font-mono text-neutral-500">{prodMetrics.total_requests} req.</div>
+                  </div>
+                  <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                    <div className="text-[10px] font-mono uppercase text-neutral-500">Latência p50 / p95</div>
+                    <div className="text-lg font-semibold text-white mt-0.5">
+                      {prodMetrics.latency_p50_ms} / {prodMetrics.latency_p95_ms}ms
+                    </div>
+                    <div className="text-[10px] font-mono text-neutral-500">{prodMetrics.domain_gate_blocked} blq. gate</div>
+                  </div>
+                  <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                    <div className="text-[10px] font-mono uppercase text-neutral-500">Custo / Teto mensal</div>
+                    <div className="text-lg font-semibold text-emerald-300 mt-0.5">
+                      ${prodMetrics.cost_usd_est.toFixed(4)}
+                    </div>
+                    <div className="text-[10px] font-mono text-neutral-500">
+                      Teto: ${prodMetrics.monthly_cost_cap_usd.toFixed(2)} ({prodMetrics.budget_used_pct}%)
+                    </div>
+                  </div>
+                  {fbSummary && (
+                    <div className="rounded-xl bg-neutral-900/90 border border-neutral-800 p-3">
+                      <div className="text-[10px] font-mono uppercase text-neutral-500">Feedback chat</div>
+                      <div className="text-lg font-semibold text-white mt-0.5">
+                        +{fbSummary.up} / -{fbSummary.down}
+                      </div>
+                      <div className="text-[10px] font-mono text-neutral-500">{fbSummary.total} aval.</div>
+                    </div>
+                  )}
+                </div>
+              )}
+              {fbSummary && fbSummary.recent_negative.length > 0 && (
+                <div className="border-t border-neutral-800 pt-2 space-y-1.5">
+                  <div className="text-[10px] font-mono uppercase text-neutral-500">Últimos feedbacks negativos</div>
+                  {fbSummary.recent_negative.slice(0, 5).map((item) => (
+                    <div key={item.message_id} className="text-[11px] text-neutral-400">
+                      <span className="text-red-300 font-medium">{item.reason || "Sem motivo indicado"}</span>
+                      {" — "}
+                      <span className="text-neutral-500">{item.answer_preview.slice(0, 90)}…</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </>
       )}
     </div>

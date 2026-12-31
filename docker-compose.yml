@@ -7,8 +7,10 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-isla_ai}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ficheiro .env}
       POSTGRES_DB: ${POSTGRES_DB:-isla_ai}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+    # Porta fechada em produção (acessível apenas na rede interna Docker).
+    # Para debug local: descomentar abaixo.
+    # ports:
+    #   - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -31,11 +33,25 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-isla_ai}:${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ficheiro .env}@db:5432/${POSTGRES_DB:-isla_ai}
       REPORTS_OUTPUT_DIR: /app/reports_output
-      LLM_BASE_URL: http://ollama:11434/v1
+      # =====================================================================
+      # Decisão de LLM (controlada pelo ficheiro .env — sem override fixo):
+      #   - Caminho A (100% on-premise, Ollama local): com o hardware atual
+      #     (8 GB VRAM) não há suporte para um modelo 14B/32B com precisão
+      #     suficiente em SQL composto (7B acertou 1/6). Requer 24 GB+ VRAM.
+      #   - Caminho B (OpenRouter — opção escolhida para produção): usar
+      #     `deepseek/deepseek-v4.1-flash-1214` (6/6 em SQL composto, ~3.2s),
+      #     mantendo o porteiro local SIM/NAO no container `ollama` ($0.00),
+      #     RBAC e SQL só-leitura. Configurar no .env:
+      #       LLM_BASE_URL=https://openrouter.ai/api/v1
+      #       LLM_MODEL=deepseek/deepseek-v4.1-flash-1214
+      #       LLM_API_KEY=<OPENROUTER_API_KEY>
+      #       LLM_ALLOW_EXTERNAL_ENDPOINTS=true
+      # =====================================================================
     volumes:
       - reports_data:/app/reports_output
-    ports:
-      - "${BACKEND_PORT:-8001}:8000"
+    # Porta fechada em produção (exposta apenas via Nginx).
+    # ports:
+    #   - "127.0.0.1:${BACKEND_PORT:-8001}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -51,18 +67,52 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-    ports:
-      - "${FRONTEND_PORT:-5173}:80"
+    # Porta fechada em produção (exposta apenas via Nginx).
 
-  # LLM local on-premise (RGPD/NIS2)
+  # Gerador automático de certificados TLS dentro do Docker (não sobrescreve certs reais)
+  tls-init:
+    image: alpine:3.20
+    container_name: isla_ai_tls_init
+    environment:
+      CERT_DIR: /certs
+      TLS_DOMAIN: ${TLS_DOMAIN:-ai.islagaia.pt}
+      CERT_DAYS: ${CERT_DAYS:-365}
+    volumes:
+      - ./scripts/init-certs.sh:/usr/local/bin/init-certs.sh:ro
+      - nginx_certs:/certs
+    entrypoint: ["/bin/sh", "/usr/local/bin/init-certs.sh"]
+    restart: "no"
+
+  # Reverse proxy de borda (única entrada pública da stack: HTTP->HTTPS + rate limiting)
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: isla_ai_nginx
+    restart: unless-stopped
+    depends_on:
+      tls-init:
+        condition: service_completed_successfully
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+    ports:
+      - "${NGINX_HTTP_PORT:-5173}:80"
+      - "${NGINX_HTTPS_PORT:-5443}:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - nginx_certs:/etc/nginx/certs:ro
+
+  # LLM local on-premise (porteiro SIM/NAO a custo $0.00, embeddings RAG `nomic-embed-text`
+  # e fallback local opcional) — fixado por digest imutável (v0.40.16)
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama@sha256:910d0d8107b538fb0894e63163eb195de0cc7aefcbc666dc62d3b18f71124592
     container_name: isla_ai_ollama
     restart: unless-stopped
     environment:
       OLLAMA_CONTEXT_LENGTH: "6144"
-    ports:
-      - "${OLLAMA_PORT:-11434}:11434"
+    # Porta fechada em produção (acessível apenas pelo backend na rede interna Docker).
+    # ports:
+    #   - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
       - ollama_models:/root/.ollama
     deploy:
@@ -73,7 +123,32 @@ services:
               count: all
               capabilities: [gpu]
 
+  # Backups automáticos diários (PostgreSQL .sql.gz + relatórios .tar.gz)
+  backup:
+    image: postgres:16-alpine
+    container_name: isla_ai_backup
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-isla_ai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD no ficheiro .env}
+      POSTGRES_DB: ${POSTGRES_DB:-isla_ai}
+      BACKUP_DIR: /backups
+      BACKUP_ON_START: ${BACKUP_ON_START:-true}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./scripts/backup.sh:/usr/local/bin/backup.sh:ro
+      - ./scripts/test_restore.sh:/usr/local/bin/test_restore.sh:ro
+      - reports_data:/reports_output:ro
+      - backups_data:/backups
+    entrypoint: ["/bin/sh", "/usr/local/bin/backup.sh"]
+
 volumes:
   postgres_data:
   reports_data:
   ollama_models:
+  backups_data:
+  nginx_certs:

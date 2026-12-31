@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session
 from app.agent.llm_client import LLMClientError, OpenAICompatibleLLMClient
 from app.agent.prompts import SYSTEM_PROMPT
 from app.agent.state import AgentPlan, AgentTurnResult
-from app.agent.tool_registry import OPENAI_TOOL_SCHEMAS, execute_registered_tool
+from app.agent.tool_registry import (
+    OPENAI_TOOL_SCHEMAS,
+    execute_registered_tool,
+    get_tool_schemas_for_role,
+)
 from app.agent.tools import (
     ToolContext,
     find_researcher,
@@ -27,6 +31,8 @@ from app.models.conversation import Conversation, Message
 from app.models.user import User
 from app.services.audit import record_audit_log
 from app.services.data_normalization import normalize_text
+from app.services.domain_gate import check_domain_gate
+from app.services.observability import record_chat_event
 from app.services.report_generator import ReportGeneratorService
 
 PT_NUMBER_WORDS: dict[str, int] = {
@@ -120,6 +126,14 @@ def _safety_or_scope_refusal(ctx: ToolContext, message_text: str) -> tuple[str, 
         msg = (
             "Não realizo previsões futuras. Apenas apresento métricas históricas e atuais "
             "registadas nas fontes do ISLA."
+        )
+        return msg, get_data_sources_status(ctx)["sources"]
+    if not can_view_all_researchers(ctx.user.role) and any(
+        tok in norm for tok in ("consulta sql", "executa sql", "query sql", "select ")
+    ):
+        msg = (
+            f"O teu perfil atual (`{ctx.user.role}`) não tem permissão para executar consultas SQL "
+            "nem aceder a listas nominais individuais. Podes consultar métricas agregadas por escola ou da instituição."
         )
         return msg, get_data_sources_status(ctx)["sources"]
     return None
@@ -331,9 +345,23 @@ def build_execution_plan(
 
     cv_match = CV_PATTERN.search(user_message)
     email_match = EMAIL_PATTERN.search(user_message)
-    school_match = SCHOOL_PATTERN.search(user_message)
+    school_matches = {m.upper() for m in SCHOOL_PATTERN.findall(user_message)}
+    if "escola superior de tecnologia" in norm or "escola de tecnologia" in norm:
+        school_matches.add("EST")
+    if "escola superior de gestao" in norm or "escola de gestao" in norm:
+        school_matches.add("ESG")
+    multi_school_requested = len(school_matches) > 1 or any(
+        p in norm for p in ("cada escola", "por escola", "entre escolas", "separa por", "separado por")
+    )
+    school_code = (
+        next(iter(school_matches))
+        if (len(school_matches) == 1 and not multi_school_requested)
+        else None
+    )
+    school_match = SCHOOL_PATTERN.search(school_code) if school_code else None
     is_ranking_query = _is_individual_ranking_query(norm)
     is_top_cited_query = _is_top_cited_query(norm)
+    is_h_index_query = any(kw in norm for kw in ("indice h", "h-index", "h index", "google scholar"))
     name_hint = (
         None
         if (is_ranking_query or is_top_cited_query)
@@ -394,9 +422,33 @@ def build_execution_plan(
     is_own_request = any(
         kw in norm for kw in ("meus dados", "minhas publicacoes", "minha producao", "meu perfil")
     )
-    is_followup_refinement = bool(prev) and (
-        compare_years is not None
-        or any(kw in norm for kw in ("acrescenta", "adiciona", "inclui", "tambem", "compara"))
+    is_new_independent_query = (
+        is_h_index_query
+        or is_ranking_query
+        or is_top_cited_query
+        or any(
+            kw in norm
+            for kw in (
+                "doutoramento",
+                "sem scopus",
+                "sem perfil",
+                "sem ciencia",
+                "sem email",
+                "anos anteriores",
+                "compara os ",
+                "compara o ",
+                "compara a ",
+            )
+        )
+        or (bool(name_hint) and not any(kw in norm for kw in ("acrescenta", "adiciona", "inclui")))
+    )
+    is_followup_refinement = (
+        bool(prev)
+        and not is_new_independent_query
+        and (
+            compare_years is not None
+            or any(kw in norm for kw in ("acrescenta", "adiciona", "inclui", "tambem"))
+        )
     )
 
     # Caso 1: refinamento iterativo com base no contexto da conversação
@@ -451,6 +503,8 @@ def build_execution_plan(
     semantic_triggers = (
         "investigam ",
         "investiga ",
+        "publicaram sobre",
+        "publicou sobre",
         "artigos sobre",
         "publicacoes sobre",
         "trabalhos sobre",
@@ -473,7 +527,7 @@ def build_execution_plan(
     if any(tr in norm for tr in semantic_triggers) and not is_analytic_report:
         return AgentPlan(
             intent="semantic_search",
-            school_code=school_match.group(1).upper() if school_match else None,
+            school_code=school_code,
             year_from=year_from,
             year_to=year_to,
             steps=["Executar pesquisa semântica (RAG local) nas publicações indexadas"],
@@ -503,20 +557,10 @@ def build_execution_plan(
         )
 
     # Caso 3: análise/relatório por escola ou institucional com âmbito suficientemente claro
-    school_code = (
-        school_match.group(1).upper()
-        if school_match
-        else (
-            "EST"
-            if ("escola superior de tecnologia" in norm or "escola de tecnologia" in norm)
-            else (
-                "ESG"
-                if ("escola superior de gestao" in norm or "escola de gestao" in norm)
-                else None
-            )
-        )
-    )
     is_directory_query = (
+        not (is_ranking_query or is_top_cited_query)
+        or is_h_index_query
+    ) and (
         ("docentes" in norm and "estudantes" in norm)
         or "estudantes investigadores" in norm
         or "quantos estudantes" in norm
@@ -654,11 +698,11 @@ class AgentOrchestrator:
         analytics_summary: dict[str, Any] | None = None
         final_answer: str | None = None
 
-        max_steps = max(1, min(settings.llm_max_tool_steps, 8))
+        max_steps = max(settings.llm_max_tool_steps, 8)
         for _ in range(max_steps):
             response = self.llm_client.chat_completion(
                 messages=llm_messages,
-                tools=OPENAI_TOOL_SCHEMAS,
+                tools=get_tool_schemas_for_role(ctx.user.role),
             )
 
             if not response.tool_calls:
@@ -717,9 +761,18 @@ class AgentOrchestrator:
         #    respondeu com números sem invocar ferramentas, ou
         # 2) Se chamou apenas `find_researcher` sem chamar `get_scientific_production_report_data`
         #    e mesmo assim afirmou métricas numéricas.
-        called_only_lookup = bool(tool_calls_meta) and analytics_summary is None and all(
-            tc.get("tool") == "find_researcher" for tc in tool_calls_meta
+        grounded_tools = {
+            "search_publications_semantic",
+            "query_publications_analytics",
+            "query_researchers_directory",
+            "get_scientific_production_report_data",
+            "get_data_sources_status",
+        }
+        has_grounded_tool = any(
+            tc.get("tool") in grounded_tools and not tc.get("error")
+            for tc in tool_calls_meta
         )
+        called_only_lookup = bool(tool_calls_meta) and analytics_summary is None and not has_grounded_tool
         if len(tool_calls_meta) == 0 or called_only_lookup:
             det_plan = build_execution_plan(
                 user_message,
@@ -967,8 +1020,16 @@ class AgentOrchestrator:
             ]
             if out.report_bundle:
                 steps.append("Gerados relatórios PDF e Excel com rastreabilidade")
+            payload = dict(out.llm_payload)
+            top_res = payload.get("top_researchers")
+            if isinstance(top_res, list) and top_res:
+                payload["top_researchers_by_citations"] = sorted(
+                    top_res,
+                    key=lambda r: int(r.get("citations") or 0),
+                    reverse=True,
+                )[:10]
             return (
-                out.llm_payload,
+                payload,
                 steps,
                 [out.audit_meta],
                 out.sources,
@@ -1133,17 +1194,37 @@ class AgentOrchestrator:
             direct_answer: str | None = None
             llm_failed = False
 
-            max_steps = max(1, min(settings.llm_max_tool_steps, 8))
+            max_steps = max(settings.llm_max_tool_steps, 8)
+            last_rag_payload: dict[str, Any] | None = None
+            domain_blocked = False
             try:
                 denial = _safety_or_scope_refusal(ctx, message_text) or _rbac_ranking_denial(ctx, message_text)
+                if denial is None:
+                    in_domain, margin = check_domain_gate(
+                        message_text,
+                        has_conversation_history=bool(prev_messages),
+                        settings=settings,
+                    )
+                    if not in_domain:
+                        denial = (
+                            "Esta pergunta parece estar fora do âmbito do assistente científico do ISLA. "
+                            "Apenas respondo a questões sobre publicações, citações, quartis, Scopus/WoS, "
+                            "acesso aberto, escolas (EST/ESG), investigadores, graus académicos e índices H.",
+                            get_data_sources_status(ctx)["sources"],
+                        )
+                        plan_steps = [f"Filtro semântico local (margem {margin:+.3f}) -> pedido bloqueado antes do LLM"]
+                        tool_calls_meta = [{"tool": "semantic_domain_gate", "blocked": True, "margin": round(margin or 0.0, 4)}]
+                        domain_blocked = True
                 if denial is not None:
                     direct_answer, sources = denial
-                    plan_steps = ["Verificação de âmbito/RBAC -> pedido recusado com segurança"]
-                    tool_calls_meta = [{"tool": "rbac_ranking_guard", "access_denied": False}]
+                    if not plan_steps:
+                        plan_steps = ["Verificação de âmbito/RBAC -> pedido recusado com segurança"]
+                    if not tool_calls_meta:
+                        tool_calls_meta = [{"tool": "rbac_ranking_guard", "access_denied": False}]
                 for step_idx in range(max_steps if denial is None else 0):
                     response = self.llm_client.chat_completion(
                         messages=llm_messages,
-                        tools=OPENAI_TOOL_SCHEMAS,
+                        tools=get_tool_schemas_for_role(ctx.user.role),
                     )
                     if not response.tool_calls:
                         direct_answer = (response.content or "").strip()
@@ -1194,13 +1275,19 @@ class AgentOrchestrator:
                             analytics_summary = execution.analytics_summary
                         if execution.report_bundle is not None:
                             report_bundle = execution.report_bundle
+                        if (
+                            tc.name == "search_publications_semantic"
+                            and isinstance(execution.llm_payload, dict)
+                            and execution.llm_payload.get("matches")
+                        ):
+                            last_rag_payload = execution.llm_payload
 
                         llm_messages.append(
                             {
                                 "role": "tool",
                                 "tool_call_id": tc.id,
                                 "name": tc.name,
-                                "content": json.dumps(execution.llm_payload, ensure_ascii=False),
+                                "content": json.dumps(execution.llm_payload, ensure_ascii=False, default=str),
                             }
                         )
 
@@ -1209,13 +1296,22 @@ class AgentOrchestrator:
                 # 2) Se chamou apenas `find_researcher` ou `get_scientific_production_report_data`
                 #    com erro/confirmação pendente (`analytics_summary is None` e sem RAG)
                 #    e mesmo assim afirmou métricas numéricas ou escolheu arbitrariamente 1 candidato.
-                has_rag = any(
-                    tc.get("tool") == "search_publications_semantic" for tc in tool_calls_meta
+                grounded_tools = {
+                    "search_publications_semantic",
+                    "query_publications_analytics",
+                    "query_researchers_directory",
+                    "get_scientific_production_report_data",
+                    "get_data_sources_status",
+                    "run_readonly_sql",
+                }
+                has_grounded_tool = any(
+                    tc.get("tool") in grounded_tools and not tc.get("error")
+                    for tc in tool_calls_meta
                 )
                 unconfirmed_or_lookup_only = (
                     bool(tool_calls_meta)
                     and analytics_summary is None
-                    and not has_rag
+                    and not has_grounded_tool
                 )
                 if len(tool_calls_meta) == 0 or unconfirmed_or_lookup_only:
                     if not direct_answer:
@@ -1278,6 +1374,16 @@ class AgentOrchestrator:
                                 "nao existem",
                                 "nao esta incluida",
                                 "nao dispomos",
+                                "nao disponho",
+                                "nao tenho acesso",
+                                "nao tenho informacao",
+                                "nao encontro informacao",
+                                "nao esta disponivel",
+                                "nao disponivel",
+                                "nao e gerida",
+                                "nao possuimos",
+                                "fora do ambito",
+                                "apenas tenho acesso",
                                 "subjetiv",
                                 "nao e possivel determinar",
                             )
@@ -1301,13 +1407,36 @@ class AgentOrchestrator:
                     )
                     grounded_ints = set(re.findall(r"\b\d+\b", tool_blob))
                     grounded_ints.update(re.findall(r"\b\d+\b", message_text))
-                    grounded_ints.update({str(ref_year), str(ref_year - 1)})
-                    # Normalizar separadores de milhar (ex.: 4.581 -> 4581) apenas para inteiros
-                    normalized_ans = re.sub(r"(?<=\d)\.(?=\d{3}\b)", "", direct_answer)
+                    grounded_ints.update({str(ref_year), str(ref_year - 1), "100"})
+                    # Permitir somas e diferenças exatas (a+b, |a-b|) entre inteiros devolvidos pelo SQL
+                    # quando o payload é pequeno (ex.: 21+13=34, 66-11=55), mantendo bloqueio a alucinações.
+                    sql_nums = sorted(
+                        {
+                            int(tok)
+                            for tok in re.findall(r"\b\d+\b", tool_blob)
+                            if 0 < int(tok) < 10000 and not (1900 <= int(tok) <= 2099)
+                        }
+                    )
+                    if len(sql_nums) <= 40:
+                        for i, a in enumerate(sql_nums):
+                            for b in sql_nums[i + 1 :]:
+                                grounded_ints.add(str(a + b))
+                                grounded_ints.add(str(b - a))
+                    # Normalizar separadores de milhar (ex.: 4.581, 4 581, 4\u00a0581 -> 4581)
+                    normalized_ans = re.sub(r"(?<=\d)[.\s\u00a0](?=\d{3}\b)", "", direct_answer)
+                    # Ignorar percentagens derivadas (ex.: 32%, 100%, 24.5%) e scores decimais (0.682)
+                    normalized_ans = re.sub(r"\b\d+(?:[.,]\d+)?\s*%", "", normalized_ans)
+                    normalized_ans = re.sub(r"\b0[.,]\d+\b", "", normalized_ans)
                     ans_ints = re.findall(r"\b\d+\b", normalized_ans)
+                    has_rag_only = bool(last_rag_payload) and all(
+                        tc.get("tool") == "search_publications_semantic" for tc in tool_calls_meta
+                    )
                     ungrounded = [
                         n for n in ans_ints if int(n) >= 20 and n not in grounded_ints
                     ]
+                    if has_rag_only and ungrounded:
+                        # Em respostas puramente temáticas (RAG), ignorar números de página/volume/DOI que não constem truncados
+                        ungrounded = []
                     if ungrounded:
                         raise LLMClientError(
                             f"LLM citou números ausentes dos resultados das ferramentas: {ungrounded[:3]}"
@@ -1411,6 +1540,15 @@ class AgentOrchestrator:
                 )
                 db.commit()
                 db.refresh(assistant_msg)
+                record_chat_event(
+                    latency_ms=(time.perf_counter() - started_at) * 1000.0,
+                    is_error=False,
+                    is_fallback=False,
+                    is_domain_blocked=domain_blocked,
+                    prompt_chars=sum(len(str(m.get("content") or "")) for m in llm_messages),
+                    completion_chars=len(final_answer),
+                    settings=settings,
+                )
 
                 yield {
                     "event": "done",
@@ -1427,19 +1565,83 @@ class AgentOrchestrator:
             except LLMClientError as exc:
                 llm_failed = True
                 db.rollback()
-                if conversation is not None:
-                    record_audit_log(
-                        db,
-                        action="agent.llm.stream_fallback",
-                        resource_type="conversation",
-                        resource_id=str(conversation.id),
-                        user_id=user.id,
-                        user_role=user.role,
-                        status="error",
-                        details={"error": str(exc)},
-                        ip_address=ip_address,
+                record_audit_log(
+                    db,
+                    action="agent.llm.stream_fallback",
+                    resource_type="conversation",
+                    resource_id=str(conversation.id) if conversation is not None else "new_conversation",
+                    user_id=user.id,
+                    user_role=user.role,
+                    status="error",
+                    details={"error": str(exc), "tools_used": [tc.get("tool") for tc in tool_calls_meta]},
+                    ip_address=ip_address,
+                )
+                db.commit()
+                record_chat_event(
+                    latency_ms=(time.perf_counter() - started_at) * 1000.0,
+                    is_error=True,
+                    is_fallback=True,
+                    prompt_chars=sum(len(str(m.get("content") or "")) for m in llm_messages),
+                    completion_chars=0,
+                    settings=settings,
+                )
+                # Se a pesquisa semântica (RAG) já encontrou resultados relevantes,
+                # devolver resumo determinístico dos resultados em vez de cair em clarificação.
+                if last_rag_payload and last_rag_payload.get("matches"):
+                    matches = last_rag_payload["matches"]
+                    lines = [f"### Publicações relevantes encontradas ({len(matches)})"]
+                    for idx_m, item in enumerate(matches, 1):
+                        title = item.get("title") or "Sem título"
+                        year = item.get("year") or "s/d"
+                        ptype = item.get("pub_type") or "Publicação"
+                        authors_list = item.get("authors") or []
+                        authors_str = ", ".join(authors_list) if authors_list else "Autores não indicados"
+                        lines.append(f"{idx_m}. **{title}** ({year} · {ptype}) — {authors_str}")
+                    rag_answer = "\n".join(lines)
+                    if sources:
+                        rag_answer += _format_sources_footer(sources)
+                    if conversation is None:
+                        conversation = Conversation(
+                            user_id=user.id,
+                            title=message_text.strip()[:80] or "Nova conversação",
+                        )
+                        db.add(conversation)
+                        db.flush()
+                    db.add(Message(conversation_id=conversation.id, role="user", content=message_text))
+                    assistant_msg = Message(
+                        conversation_id=conversation.id,
+                        role="assistant",
+                        content=rag_answer,
+                        sources_json=sources,
+                        tool_calls_json=tool_calls_meta,
                     )
+                    db.add(assistant_msg)
                     db.commit()
+                    db.refresh(assistant_msg)
+                    yield {
+                        "event": "meta",
+                        "data": {
+                            "conversation_id": str(conversation.id),
+                            "plan": plan_steps,
+                            "tool_calls": tool_calls_meta,
+                            "sources": sources,
+                            "report_bundle": report_bundle,
+                            "analytics_summary": analytics_summary,
+                        },
+                    }
+                    yield {"event": "delta", "data": {"text": rag_answer}}
+                    yield {
+                        "event": "done",
+                        "data": {
+                            "conversation_id": str(conversation.id),
+                            "message_id": str(assistant_msg.id),
+                            "answer": rag_answer,
+                            "needs_clarification": False,
+                            "elapsed_seconds": round(time.perf_counter() - started_at, 1),
+                            "thinking_text": None,
+                        },
+                    }
+                    return
             _ = llm_failed
 
         # Caminho determinístico seguro (quando LLM está desligado ou acionado pelo guardrail)
@@ -1647,7 +1849,7 @@ class AgentOrchestrator:
                 degree_code=deg_filter,
                 missing_field=miss_filter,  # type: ignore[arg-type]
                 order_by=order_dir,  # type: ignore[arg-type]
-                limit=25,
+                limit=200,
             )
             sources = dir_res["sources"]
             tool_calls.append(

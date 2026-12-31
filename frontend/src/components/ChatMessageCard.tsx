@@ -6,6 +6,8 @@ import {
   FileSpreadsheet,
   FileText,
   HelpCircle,
+  ThumbsDown,
+  ThumbsUp,
 } from "lucide-react";
 
 import { api } from "@/services/api";
@@ -16,6 +18,50 @@ interface ChatMessageCardProps {
   animateTyping?: boolean;
   isStreaming?: boolean;
   onTypingComplete?: () => void;
+}
+
+function renderInlineMarkdown(text: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, pIdx) => {
+    if (part.startsWith("**") && part.endsWith("**")) {
+      return (
+        <strong key={pIdx} className="font-semibold text-white">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    if (part.startsWith("`") && part.endsWith("`")) {
+      return (
+        <code
+          key={pIdx}
+          className="px-1.5 py-0.5 rounded bg-neutral-800 text-emerald-300 font-mono text-[11px]"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <span key={pIdx}>{part}</span>;
+  });
+}
+
+function isTableRow(line: string): boolean {
+  const t = line.trim();
+  return t.startsWith("|") && t.endsWith("|") && t.includes("|");
+}
+
+function isTableSeparator(line: string): boolean {
+  const t = line.trim();
+  if (!isTableRow(t)) return false;
+  const inner = t.slice(1, -1).split("|");
+  return inner.length > 0 && inner.every((cell) => /^:?-{2,}:?$/.test(cell.trim()));
+}
+
+function splitTableRow(line: string): string[] {
+  return line
+    .trim()
+    .slice(1, -1)
+    .split("|")
+    .map((c) => c.trim());
 }
 
 function renderFormattedLines(content: string, showCursor = false) {
@@ -32,71 +78,106 @@ function renderFormattedLines(content: string, showCursor = false) {
     />
   ) : null;
 
-  return lines.map((line, idx) => {
+  const nodes: React.ReactNode[] = [];
+  let idx = 0;
+  while (idx < lines.length) {
+    // Bloco de tabela Markdown (| col | col | + |---|---| + linhas)
+    if (
+      idx + 1 < lines.length &&
+      isTableRow(lines[idx]) &&
+      isTableSeparator(lines[idx + 1])
+    ) {
+      const headers = splitTableRow(lines[idx]);
+      const dataRows: string[][] = [];
+      let rIdx = idx + 2;
+      while (rIdx < lines.length && isTableRow(lines[rIdx])) {
+        dataRows.push(splitTableRow(lines[rIdx]));
+        rIdx++;
+      }
+      nodes.push(
+        <div key={`tbl-${idx}`} className="overflow-x-auto my-2 rounded-xl border border-neutral-800">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead className="bg-neutral-900/90 text-neutral-300">
+              <tr>
+                {headers.map((h, hIdx) => (
+                  <th
+                    key={hIdx}
+                    className="px-3 py-2 font-semibold border-b border-neutral-800 whitespace-nowrap"
+                  >
+                    {renderInlineMarkdown(h)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-neutral-800/70">
+              {dataRows.map((row, rowIdx) => (
+                <tr key={rowIdx} className="hover:bg-white/[0.02]">
+                  {headers.map((_, cIdx) => (
+                    <td key={cIdx} className="px-3 py-1.5 text-neutral-300">
+                      {renderInlineMarkdown(row[cIdx] ?? "")}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      idx = rIdx;
+      continue;
+    }
+
+    const line = lines[idx];
     const trimmed = line.trim();
     const isCursorLine = showCursor && idx === lastNonEmptyIdx;
     if (!trimmed) {
       if (isCursorLine) {
-        return (
+        nodes.push(
           <p key={idx} className="text-sm text-neutral-300 leading-relaxed">
             {cursorEl}
-          </p>
+          </p>,
         );
+      } else {
+        nodes.push(<div key={idx} className="h-2" />);
       }
-      return <div key={idx} className="h-2" />;
+      idx++;
+      continue;
     }
     if (trimmed.startsWith("### ")) {
-      return (
+      nodes.push(
         <h3 key={idx} className="text-base font-semibold text-white tracking-tight pt-1">
           {trimmed.slice(4)}
           {isCursorLine && cursorEl}
-        </h3>
+        </h3>,
       );
+      idx++;
+      continue;
     }
     const isBullet = trimmed.startsWith("- ");
     const cleanText = isBullet ? trimmed.slice(2) : trimmed;
-
-    // Renderização simples e segura de **negrito** e `código`
-    const parts = cleanText.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-    const rendered = parts.map((part, pIdx) => {
-      if (part.startsWith("**") && part.endsWith("**")) {
-        return (
-          <strong key={pIdx} className="font-semibold text-white">
-            {part.slice(2, -2)}
-          </strong>
-        );
-      }
-      if (part.startsWith("`") && part.endsWith("`")) {
-        return (
-          <code
-            key={pIdx}
-            className="px-1.5 py-0.5 rounded bg-neutral-800 text-emerald-300 font-mono text-[11px]"
-          >
-            {part.slice(1, -1)}
-          </code>
-        );
-      }
-      return <span key={pIdx}>{part}</span>;
-    });
+    const rendered = renderInlineMarkdown(cleanText);
 
     if (isBullet) {
-      return (
+      nodes.push(
         <div key={idx} className="flex gap-2 text-sm text-neutral-300 leading-relaxed pl-1">
           <span className="text-neutral-500 select-none">•</span>
           <span>
             {rendered}
             {isCursorLine && cursorEl}
           </span>
-        </div>
+        </div>,
+      );
+    } else {
+      nodes.push(
+        <p key={idx} className="text-sm text-neutral-300 leading-relaxed">
+          {rendered}
+          {isCursorLine && cursorEl}
+        </p>,
       );
     }
-    return (
-      <p key={idx} className="text-sm text-neutral-300 leading-relaxed">
-        {rendered}
-        {isCursorLine && cursorEl}
-      </p>
-    );
-  });
+    idx++;
+  }
+  return nodes;
 }
 
 export function ChatMessageCard({
@@ -109,6 +190,11 @@ export function ChatMessageCard({
   const [showTrace, setShowTrace] = useState(false);
   const [showAllYears, setShowAllYears] = useState(false);
   const [downloading, setDownloading] = useState<"pdf" | "excel" | null>(null);
+  const [fbRating, setFbRating] = useState<"up" | "down" | null>(message.feedback_rating ?? null);
+  const [fbReasonOpen, setFbReasonOpen] = useState(false);
+  const [fbReason, setFbReason] = useState(message.feedback_reason ?? "");
+  const [fbSaving, setFbSaving] = useState(false);
+  const [fbSaved, setFbSaved] = useState(false);
   const [revealedChars, setRevealedChars] = useState<number>(() =>
     animateTyping && !isStreaming && message.role === "assistant" ? 0 : message.content.length,
   );
@@ -400,6 +486,91 @@ export function ChatMessageCard({
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {!isStreaming && !message.id.startsWith("tmp-") && (
+              <div className="pt-1 flex flex-col gap-1.5">
+                <div className="flex items-center gap-1.5 text-[11px] text-neutral-500">
+                  <button
+                    type="button"
+                    disabled={fbSaving}
+                    onClick={() => {
+                      setFbRating("up");
+                      setFbReasonOpen(false);
+                      setFbSaving(true);
+                      void api
+                        .submitMessageFeedback(message.id, "up")
+                        .then(() => setFbSaved(true))
+                        .finally(() => setFbSaving(false));
+                    }}
+                    title="Resposta útil"
+                    className={`p-1 rounded-md transition-colors ${
+                      fbRating === "up"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "hover:bg-neutral-800 hover:text-neutral-300"
+                    }`}
+                  >
+                    <ThumbsUp className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={fbSaving}
+                    onClick={() => {
+                      setFbRating("down");
+                      setFbReasonOpen(true);
+                      setFbSaving(true);
+                      void api
+                        .submitMessageFeedback(message.id, "down", fbReason || undefined)
+                        .then(() => setFbSaved(true))
+                        .finally(() => setFbSaving(false));
+                    }}
+                    title="Reportar problema na resposta"
+                    className={`p-1 rounded-md transition-colors ${
+                      fbRating === "down"
+                        ? "bg-red-500/20 text-red-300"
+                        : "hover:bg-neutral-800 hover:text-neutral-300"
+                    }`}
+                  >
+                    <ThumbsDown className="w-3.5 h-3.5" />
+                  </button>
+                  {fbSaved && <span className="text-[10px] text-emerald-400/90">Feedback registado!</span>}
+                </div>
+                {fbReasonOpen && (
+                  <div className="flex items-center gap-2 max-w-md">
+                    <input
+                      type="text"
+                      value={fbReason}
+                      onChange={(e) => setFbReason(e.target.value)}
+                      placeholder="Motivo opcional (ex.: número errado, faltam autores...)"
+                      className="flex-1 rounded-lg bg-neutral-900 border border-neutral-800 px-2.5 py-1 text-[11px] text-neutral-200 placeholder:text-neutral-500 focus:outline-none focus:border-neutral-600"
+                    />
+                    <button
+                      type="button"
+                      disabled={fbSaving}
+                      onClick={() => {
+                        setFbSaving(true);
+                        void api
+                          .submitMessageFeedback(message.id, "down", fbReason)
+                          .then(() => {
+                            setFbSaved(true);
+                            setFbReasonOpen(false);
+                          })
+                          .finally(() => setFbSaving(false));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-[11px] text-neutral-200 disabled:opacity-50"
+                    >
+                      Guardar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFbReasonOpen(false)}
+                      className="px-2 py-1 rounded-lg text-[11px] text-neutral-500 hover:text-neutral-300"
+                    >
+                      Cancelar
+                    </button>
                   </div>
                 )}
               </div>

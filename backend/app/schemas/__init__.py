@@ -153,7 +153,7 @@ class PublicationResponse(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
     conversation_id: UUID | None = None
-    model_tier: Literal["fast", "balanced", "accurate"] | None = None
+    model_tier: Literal["fast", "balanced", "accurate", "cloud"] | None = None
 
 
 class ReportBundleResponse(BaseModel):
@@ -195,6 +195,11 @@ class ConversationUpdateRequest(BaseModel):
     is_archived: bool | None = None
 
 
+class MessageFeedbackRequest(BaseModel):
+    rating: Literal["up", "down"]
+    reason: str | None = Field(default=None, max_length=1000)
+
+
 class MessageResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -204,6 +209,9 @@ class MessageResponse(BaseModel):
     sources_json: list[dict[str, Any]]
     tool_calls_json: list[dict[str, Any]]
     report_bundle: ReportBundleResponse | None = None
+    feedback_rating: str | None = None
+    feedback_reason: str | None = None
+    feedback_at: datetime | None = None
     created_at: datetime
 
 

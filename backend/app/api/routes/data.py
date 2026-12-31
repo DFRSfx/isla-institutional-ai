@@ -1,12 +1,14 @@
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import get_current_user
 from app.core.permissions import can_view_all_researchers, can_view_sensitive_fields
 from app.database.session import get_db
+from app.models import SourceSnapshot
 from app.models.publication import Publication, PublicationAuthor
 from app.models.researcher import Researcher
 from app.models.school import School
@@ -196,3 +198,117 @@ def list_publications(
 
     pubs = db.scalars(stmt.order_by(Publication.year.desc()).limit(limit)).unique().all()
     return [_serialize_publication(p, user) for p in pubs]
+
+
+@router.get("/sources/summary")
+def sources_summary(
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    latest_portal = db.scalar(
+        select(SourceSnapshot)
+        .where(SourceSnapshot.source_type == "portal_api")
+        .order_by(desc(SourceSnapshot.synced_at))
+        .limit(1)
+    )
+    latest_excel = db.scalar(
+        select(SourceSnapshot)
+        .where(SourceSnapshot.source_type == "excel")
+        .order_by(desc(SourceSnapshot.synced_at))
+        .limit(1)
+    )
+    return {
+        "portal_version": latest_portal.source_version if latest_portal else None,
+        "portal_record_count": latest_portal.record_count if latest_portal else 0,
+        "portal_synced_at": latest_portal.synced_at.isoformat() if latest_portal and latest_portal.synced_at else None,
+        "excel_version": latest_excel.source_version if latest_excel else None,
+        "excel_record_count": latest_excel.record_count if latest_excel else 0,
+        "excel_synced_at": latest_excel.synced_at.isoformat() if latest_excel and latest_excel.synced_at else None,
+        "coverage_note": "Métricas dependem da cobertura sincronizada do Portal Científico, Scopus, Web of Science e Ciência Vitae.",
+    }
+
+
+@router.get("/data/quality")
+def data_quality_report(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    if not can_view_all_researchers(user.role):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Apenas Administradores ou Direção podem consultar o painel de qualidade de dados.",
+        )
+    current_year = datetime.now(UTC).year
+    total_active_pubs = int(
+        db.scalar(select(func.count(Publication.id)).where(Publication.is_active.is_(True))) or 0
+    )
+    future_pubs = int(
+        db.scalar(
+            select(func.count(Publication.id)).where(
+                Publication.is_active.is_(True),
+                Publication.year > current_year,
+            )
+        )
+        or 0
+    )
+    missing_quartile = int(
+        db.scalar(
+            select(func.count(Publication.id)).where(
+                Publication.is_active.is_(True),
+                (Publication.quartile.is_(None) | (func.trim(Publication.quartile) == "")),
+            )
+        )
+        or 0
+    )
+    missing_scopus_rows = db.execute(
+        select(School.code, func.count(Researcher.id))
+        .join(School, Researcher.school_id == School.id, isouter=True)
+        .where(
+            Researcher.category == "Teacher",
+            Researcher.degree_code == "D",
+            (Researcher.scopus_author_id.is_(None) | (func.trim(Researcher.scopus_author_id) == "")),
+        )
+        .group_by(School.code)
+        .order_by(School.code)
+    ).all()
+    missing_scopus_by_school = {str(code or "N/A"): int(cnt) for code, cnt in missing_scopus_rows}
+
+    total_students = int(
+        db.scalar(select(func.count(Researcher.id)).where(Researcher.category == "Student")) or 0
+    )
+    students_with_pubs = int(
+        db.scalar(
+            select(func.count(func.distinct(Researcher.id)))
+            .join(PublicationAuthor, PublicationAuthor.researcher_id == Researcher.id)
+            .join(Publication, Publication.id == PublicationAuthor.publication_id)
+            .where(Researcher.category == "Student", Publication.is_active.is_(True))
+        )
+        or 0
+    )
+    pending_author_matches = int(
+        db.scalar(
+            select(func.count(PublicationAuthor.id)).where(PublicationAuthor.needs_review.is_(True))
+        )
+        or 0
+    )
+    latest_portal = db.scalar(
+        select(SourceSnapshot)
+        .where(SourceSnapshot.source_type == "portal_api")
+        .order_by(desc(SourceSnapshot.synced_at))
+        .limit(1)
+    )
+    return {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "reference_year": current_year,
+        "portal_version": latest_portal.source_version if latest_portal else None,
+        "portal_synced_at": latest_portal.synced_at.isoformat() if latest_portal and latest_portal.synced_at else None,
+        "total_active_publications": total_active_pubs,
+        "future_dated_publications": future_pubs,
+        "missing_quartile_count": missing_quartile,
+        "missing_quartile_pct": round((missing_quartile / total_active_pubs) * 100.0, 1) if total_active_pubs else 0.0,
+        "phd_teachers_missing_scopus_total": sum(missing_scopus_by_school.values()),
+        "phd_teachers_missing_scopus_by_school": missing_scopus_by_school,
+        "total_students": total_students,
+        "students_with_linked_publications": students_with_pubs,
+        "pending_author_matches": pending_author_matches,
+    }

@@ -10,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.database.session import SessionLocal
 from app.models import SourceSnapshot
 from app.services.audit import record_audit_log
+from app.services.observability import send_alert
 from app.services.portal_api import PortalApiError, PortalSyncService
 
 logger = logging.getLogger("isla.scheduler")
@@ -118,6 +119,13 @@ def run_portal_auto_sync_if_due(
         )
         db.commit()
         logger.warning("Falha na sincronização automática do Portal: %s", exc)
+        send_alert(
+            "Falha na sincronização automática do Portal Científico",
+            str(exc),
+            severity="critical",
+            details={"interval_minutes": interval_minutes},
+            settings=cfg,
+        )
         # Em caso de erro transitório, tenta novamente dentro de 15 minutos
         return False, min(900.0, interval_seconds)
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Menu, SquarePen } from "lucide-react";
 
 import { type ActiveSection, Sidebar } from "@/components/Sidebar";
@@ -22,10 +22,20 @@ export function App() {
   const [liveStages, setLiveStages] = useState<string[]>([]);
   const [liveThinking, setLiveThinking] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [messageQueue, setMessageQueue] = useState<string[]>([]);
   const [chatError, setChatError] = useState<string | null>(null);
   const [modelTier, setModelTier] = useState<ModelTier>("fast");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const isSendingRef = useRef(false);
+  const suppressAutoQueueRef = useRef(false);
+  const activeConversationIdRef = useRef<string | null>(null);
+  const runSendRef = useRef<((text: string) => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+  }, [activeConversationId]);
 
   const loadConversations = useCallback(async () => {
     try {
@@ -83,7 +93,7 @@ export function App() {
     }
   };
 
-  const handleSendMessage = async (text: string) => {
+  const runSend = async (text: string) => {
     setChatError(null);
     setLiveStageLabel(null);
     setLiveStages([]);
@@ -98,6 +108,9 @@ export function App() {
     };
     const streamTempId = `stream-${Date.now()}`;
     let streamCreated = false;
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    isSendingRef.current = true;
 
     const ensureStreamMessage = (patch: Partial<MessageItem> = {}) => {
       if (!streamCreated) {
@@ -122,75 +135,149 @@ export function App() {
 
     setMessages((prev) => [...prev, optimisticUserMsg]);
     setIsSending(true);
+    let wasAborted = false;
     try {
-      await api.sendChatMessageStream(text, activeConversationId, {
-        onStage: (stage) => {
-          setLiveStageLabel(stage.label);
-          setLiveStages((prev) =>
-            prev[prev.length - 1] === stage.label ? prev : [...prev, stage.label],
-          );
-        },
-        onThought: (thought) => {
-          if (!thought.text) return;
-          setLiveThinking((prev) => prev + thought.text);
-        },
-        onMeta: (meta) => {
-          setActiveConversationId(meta.conversation_id);
-          if (meta.plan && meta.plan.length > 0) {
-            setLiveStages((prev) => [...prev, ...meta.plan]);
-          }
-          ensureStreamMessage({
-            plan: meta.plan,
-            tool_calls_json: meta.tool_calls,
-            sources_json: meta.sources,
-            report_bundle: meta.report_bundle,
-            analytics_summary: meta.analytics_summary,
-          });
-        },
-        onDelta: (delta) => {
-          if (!delta.text) return;
-          if (!streamCreated) {
-            ensureStreamMessage({ content: delta.text });
-          } else {
+      await api.sendChatMessageStream(
+        text,
+        activeConversationIdRef.current,
+        {
+          onStage: (stage) => {
+            setLiveStageLabel(stage.label);
+            setLiveStages((prev) =>
+              prev[prev.length - 1] === stage.label ? prev : [...prev, stage.label],
+            );
+          },
+          onThought: (thought) => {
+            if (!thought.text) return;
+            setLiveThinking((prev) => prev + thought.text);
+          },
+          onMeta: (meta) => {
+            activeConversationIdRef.current = meta.conversation_id;
+            setActiveConversationId(meta.conversation_id);
+            if (meta.plan && meta.plan.length > 0) {
+              setLiveStages((prev) => [...prev, ...meta.plan]);
+            }
+            ensureStreamMessage({
+              plan: meta.plan,
+              tool_calls_json: meta.tool_calls,
+              sources_json: meta.sources,
+              report_bundle: meta.report_bundle,
+              analytics_summary: meta.analytics_summary,
+            });
+          },
+          onDelta: (delta) => {
+            if (!delta.text) return;
+            if (!streamCreated) {
+              ensureStreamMessage({ content: delta.text });
+            } else {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === streamTempId ? { ...m, content: m.content + delta.text } : m,
+                ),
+              );
+            }
+          },
+          onDone: (done) => {
+            activeConversationIdRef.current = done.conversation_id;
+            setActiveConversationId(done.conversation_id);
+            setStreamingMessageId(null);
+            setLiveStageLabel(null);
+            setLiveStages([]);
+            setLiveThinking("");
             setMessages((prev) =>
               prev.map((m) =>
-                m.id === streamTempId ? { ...m, content: m.content + delta.text } : m,
+                m.id === streamTempId
+                  ? {
+                      ...m,
+                      id: done.message_id,
+                      content: done.answer,
+                      needs_clarification: done.needs_clarification,
+                      elapsed_seconds: done.elapsed_seconds,
+                      thinking_text: done.thinking_text ?? null,
+                    }
+                  : m,
               ),
             );
-          }
+          },
         },
-        onDone: (done) => {
-          setActiveConversationId(done.conversation_id);
-          setStreamingMessageId(null);
-          setLiveStageLabel(null);
-          setLiveStages([]);
-          setLiveThinking("");
-          setMessages((prev) =>
-            prev.map((m) =>
-              m.id === streamTempId
-                ? {
-                    ...m,
-                    id: done.message_id,
-                    content: done.answer,
-                    needs_clarification: done.needs_clarification,
-                    elapsed_seconds: done.elapsed_seconds,
-                    thinking_text: done.thinking_text ?? null,
-                  }
-                : m,
-            ),
-          );
-        },
-      },
-      modelTier,
-    );
+        modelTier,
+        controller.signal,
+      );
       void loadConversations();
     } catch (err) {
-      setStreamingMessageId(null);
-      setLiveStageLabel(null);
-      setChatError(err instanceof ApiError ? err.message : "Erro ao comunicar com o agente.");
+      if (err instanceof DOMException && err.name === "AbortError") {
+        wasAborted = true;
+        setStreamingMessageId(null);
+        setLiveStageLabel(null);
+        setLiveStages([]);
+        setLiveThinking("");
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === streamTempId && m.content
+              ? { ...m, content: `${m.content}\n\n*(Resposta interrompida pelo utilizador.)*` }
+              : m,
+          ),
+        );
+      } else {
+        setStreamingMessageId(null);
+        setLiveStageLabel(null);
+        setChatError(err instanceof ApiError ? err.message : "Erro ao comunicar com o agente.");
+      }
     } finally {
+      if (abortControllerRef.current === controller) {
+        abortControllerRef.current = null;
+      }
+      isSendingRef.current = false;
       setIsSending(false);
+      if (!wasAborted && !suppressAutoQueueRef.current) {
+        setMessageQueue((prev) => {
+          if (prev.length === 0) return prev;
+          const [next, ...rest] = prev;
+          queueMicrotask(() => {
+            void runSendRef.current?.(next);
+          });
+          return rest;
+        });
+      }
     }
+  };
+  runSendRef.current = runSend;
+
+  const handleSendMessage = async (text: string) => {
+    if (isSendingRef.current) {
+      setMessageQueue((prev) => [...prev, text]);
+      return;
+    }
+    await runSend(text);
+  };
+
+  const handleStopStreaming = () => {
+    suppressAutoQueueRef.current = true;
+    abortControllerRef.current?.abort();
+    setTimeout(() => {
+      suppressAutoQueueRef.current = false;
+    }, 50);
+  };
+
+  const handleSteerMessage = async (text: string) => {
+    if (isSendingRef.current && abortControllerRef.current) {
+      suppressAutoQueueRef.current = true;
+      abortControllerRef.current.abort();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      suppressAutoQueueRef.current = false;
+    }
+    await runSend(text);
+  };
+
+  const handleRemoveQueuedMessage = (index: number) => {
+    setMessageQueue((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSteerQueuedMessage = async (index: number) => {
+    const target = messageQueue[index];
+    if (!target) return;
+    setMessageQueue((prev) => prev.filter((_, i) => i !== index));
+    await handleSteerMessage(target);
   };
 
   const handleTypingComplete = useCallback(() => {
@@ -288,10 +375,6 @@ export function App() {
               <span className="text-[14px] font-semibold text-neutral-100 tracking-tight">
                 ISLA AI
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.06] text-[11px] font-mono text-neutral-400">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                Portal Científico
-              </span>
             </div>
           </div>
 
@@ -321,10 +404,15 @@ export function App() {
             liveThinking={liveThinking}
             onTypingComplete={handleTypingComplete}
             isSending={isSending}
+            messageQueue={messageQueue}
             error={chatError}
             modelTier={modelTier}
             onChangeModelTier={setModelTier}
             onSendMessage={handleSendMessage}
+            onSteerMessage={handleSteerMessage}
+            onStopStreaming={handleStopStreaming}
+            onRemoveQueuedMessage={handleRemoveQueuedMessage}
+            onSteerQueuedMessage={handleSteerQueuedMessage}
             onNewConversation={handleNewConversation}
             onOpenExcelImport={() => setActiveSection("admin")}
           />

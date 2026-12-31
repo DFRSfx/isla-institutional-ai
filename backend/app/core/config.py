@@ -72,6 +72,13 @@ class Settings(BaseSettings):
     embedding_model: str = "nomic-embed-text"
     embedding_timeout_seconds: float = 45.0
 
+    # Observabilidade, alertas (Teams/Webhook) e controlo de custos
+    log_format: Literal["text", "json"] = "json"
+    alert_webhook_url: str = ""
+    llm_monthly_cost_cap_usd: float = 5.0
+    llm_cost_input_per_1m_usd: float = 0.14
+    llm_cost_output_per_1m_usd: float = 0.28
+
     @field_validator("auth_mode", "llm_provider", "llm_reasoning_effort", mode="before")
     @classmethod
     def normalize_enum_fields(cls, value: object) -> object:

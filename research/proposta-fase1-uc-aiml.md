@@ -14,7 +14,7 @@
 ### Resumo
 As instituições de ensino superior mantêm informação científica e administrativa dispersa por sistemas heterogéneos, dificultando a produção de análises fiáveis, auditáveis e conformes com exigências de privacidade. Este projeto propõe o **ISLA Institutional AI Agent**, uma arquitetura híbrida em Python que combina **Modelos de Linguagem Locais (LLM *on-premise*)**, ***tool calling* determinístico sobre SQL/PostgreSQL** e **Retrieval-Augmented Generation (RAG) semântico local** para responder em linguagem natural a questões sobre a produção científica institucional.
 
-Seguindo a metodologia **CRISP-DM**, o sistema integra a API do Portal Científico do ISLA (6.496 registos bibliográficos) com o ficheiro de docentes/estudantes da intranet (121 registos), impondo controlo de acessos por perfil (**RBAC**), resolução determinística de entidades e rastreabilidade por *snapshot*. Num *benchmark* preliminar reproduzível com 10 cenários de *ground truth* e 4 configurações locais (*Determinístico*, `qwen3:4b`, `qwen2.5:7b` e `qwen3:8b`), a arquitetura completa com `qwen2.5:7b` atingiu **10/10 cenários corretos**, **100,0% de exatidão numérica**, **100,0% de citação de fontes**, **0,0% de afirmações não fundamentadas**, **0 fugas RBAC** e **10,50s de latência média** em GPU local (RTX 4070 8 GB). O modelo de *embeddings* locais (`nomic-embed-text`) indexou **100% (6.496/6.496)** das publicações em 91,1s para descoberta temática.
+Seguindo a metodologia **CRISP-DM**, o sistema integra a API do Portal Científico do ISLA (**6.595 registos** bibliográficos sincronizados, dos quais **4.581 publicações ativas**) com o ficheiro de docentes/estudantes da intranet (**121 registos**), impondo controlo de acessos por perfil (**RBAC**), resolução determinística de entidades e rastreabilidade por *snapshot*. Num *benchmark* preliminar reproduzível com 10 cenários de *ground truth* e 4 configurações locais (*Determinístico*, `qwen3:4b`, `qwen2.5:7b` e `qwen3:8b`), a arquitetura completa com `qwen2.5:7b` atingiu **10/10 cenários corretos**, **100,0% de exatidão numérica**, **100,0% de citação de fontes**, **0,0% de afirmações não fundamentadas**, **0 fugas RBAC** e **10,50s de latência média** em GPU local (RTX 4070 8 GB). Adicionalmente, numa auditoria alargada de **44 perguntas reais** (produção, investigadores, comparações EST vs. ESG e casos-armadilha), o perfil **Rápido (`qwen2.5:7b`)** suportou **44/44 cenários** com dados validados em SQL. O modelo de *embeddings* locais (`nomic-embed-text`) indexou **100%** das publicações ativas para descoberta temática.
 
 **Palavras-chave:** Agentes LLM; *Tool Calling*; *Retrieval-Augmented Generation* (RAG); CRISP-DM; Privacidade e RBAC.
 
@@ -54,12 +54,16 @@ O projeto mobiliza diretamente os conteúdos de **Inteligência Artificial e Mac
 
 ---
 
-### 4. Riscos, Privacidade, Ética e Responsabilidade
-- **Privacidade e RGPD:** os registos de docentes incluem emails institucionais, identificadores Ciência Vitae, classificações e observações internas. Todo o armazenamento reside em PostgreSQL local, a comunicação usa cookies `HttpOnly; SameSite=Lax`, e o sistema bloqueia por defeito (`LLM_ALLOW_EXTERNAL_ENDPOINTS=false`) qualquer envio de dados para APIs *cloud* externas.
-- **Controlo de Acessos (RBAC) e *Prompt Injection*:** a autorização (`admin`, `direction`, `faculty`, `student`) é imposta no backend e nas queries SQL **antes** de os dados chegarem ao LLM, tornando inócuas tentativas de *prompt injection* para aceder a dados de terceiros.
-- **Enviesamento e Lacunas de Dados:** o sistema distingue explicitamente `Teacher`, `Student` e categorias por confirmar, e reporta automaticamente anomalias dos dados reais (ex.: publicações sem quartil, anos editoriais futuros como `2027`, códigos `Y/N/A/O` e `D/M/L/N` não confirmados), evitando conclusões enviesadas.
-- **Explicabilidade e Transparência:** cada resposta exibe um rasto colapsável das etapas executadas, o ID de reprodutibilidade e as versões/datas exatas das fontes utilizadas.
-- **Reprodutibilidade sem Exposição de Dados Reais:** os dados reais do ISLA não são incluídos no repositório público GitHub; o *benchmark* e os testes automatizados correm integralmente sobre dados sintéticos anonimizados.
+### 4. Análise de Riscos, Privacidade, Ética e Responsabilidade
+
+| Categoria | Risco Identificado | Probabilidade / Impacto | Estratégia de Mitigação Implementada / Planeada |
+| :--- | :--- | :---: | :--- |
+| **Privacidade / RGPD** | Exposição de dados pessoais (emails, identificadores internos) para *cloud* externa ou utilizadores sem perfil | Média / Crítico | Inferência 100% local (`Ollama`), bloqueio de endpoints externos (`LLM_ALLOW_EXTERNAL_ENDPOINTS=false`), cookies `HttpOnly; SameSite=Lax` e RBAC (`admin`, `direction`, `faculty`, `student`) aplicado no backend antes do LLM |
+| **Segurança / *Prompt Injection*** | Tentativa de extrair rankings nominais ou contactos de terceiros via manipulação do prompt | Média / Alto | Controlo de acessos *row-level* e *field-level* nas ferramentas SQL + *guardrail* determinístico que bloqueia respostas com `access_denied=true` |
+| **Alucinação Numérica** | O LLM inventar contagens, citações, quartis ou títulos de artigos sem consultar ferramentas | Alta em modelos 4B–7B / Crítico | Delegação aritmética 100% em SQL/Python (`query_publications_analytics`, `query_researchers_directory`, `get_scientific_production_report_data`) + *guardrail* anti-alucinação que aciona *fallback* determinístico |
+| **Qualidade dos Dados** | Registos sem quartil (`3.794` em `4.581` ativas), ano futuro (`2027`), gralhas (`Acivo`) e códigos não confirmados (`Y/N/A/O`, `D/M/L/N`) | Alta / Médio | Sinalização explícita de lacunas (`data_quality`), separação `Teacher` vs. `Student`, e confirmação humana obrigatória em associações ambíguas apenas por nome |
+| **Hardware / Latência** | Limitação de VRAM local (8 GB) em modelos maiores (`9B`/`14B`) com janelas extensas | Média / Médio | Três perfis configuráveis (**Rápido** `qwen2.5:7b` por omissão, **Médio** `Qwen3.5-9B`, **Lento** `Qwen2.5-14B`), *streaming* SSE e compactação de contexto (`6.144` tokens) |
+| **Reprodutibilidade** | Exposição acidental de dados reais do ISLA no repositório GitHub | Baixa / Crítico | Exclusão de dados reais do repositório; *benchmark* e suite de **43 testes (`pytest`)** executados sobre dados sintéticos anonimizados |
 
 ---
 
@@ -73,8 +77,8 @@ O projeto mobiliza diretamente os conteúdos de **Inteligência Artificial e Mac
 
 #### Fase 2 — Compreensão dos Dados (*Data Understanding*)
 Foram inspecionadas e caracterizadas duas fontes reais do ISLA:
-1. **API do Portal Científico (`GET /api/powerbi/publications`):** **6.496 publicações** (anos `1991–2027`, 43 chaves JSON, cache TTL de 720 min / 12h). Anomalias detetadas: delimitadores mistos para múltiplos autores (`;#`, `; `, `;`), campos `Escola` vazios em parte dos registos, valores `ISSN`/`handle` extensos (>64 chars) e publicações com ano futuro (`2027`).
-2. **Excel da Intranet (`ISLA GAIA - Investigadores.xlsx`):** **121 registos** (101 `Teacher`, 20 `Student`, 16 colunas). Anomalias detetadas: gralha no cabeçalho (`Acivo`), divergências entre `CienciaVitae` e `CienciaVitae2`, sufixo malformado `)` num identificador, 4 registos com identificadores duplicados e códigos institucionais não documentados (`Y/N/A/O`, `D/M/L/N`).
+1. **API do Portal Científico (`GET /api/powerbi/publications`):** **6.595 registos** sincronizados (**4.581 publicações ativas**, anos `1991–2027`, 43 chaves JSON, cache TTL de 720 min / 12h). Anomalias detetadas: delimitadores mistos para múltiplos autores (`;#`, `; `, `;`), campos `Escola` vazios em parte dos registos, `3.794` publicações ativas sem quartil atribuído e `1` publicação com ano editorial futuro (`2027`).
+2. **Excel da Intranet (`ISLA GAIA - Investigadores.xlsx`):** **121 registos** (`101` `Teacher`, `20` `Student`; `58` EST, `63` ESG; graus `D=47`, `M=41`, `L=32`, `N=1`; `33` sem Ciência Vitae ID e `103` sem Scopus Author ID). Anomalias detetadas: gralha no cabeçalho (`Acivo`), divergências entre `CienciaVitae` e `CienciaVitae2`, sufixo malformado `)` num identificador, 4 registos com identificadores duplicados e códigos institucionais não documentados (`Y/N/A/O`, `D/M/L/N`).
 
 #### Fase 3 — Preparação dos Dados (*Data Preparation*)
 - **Normalização e Esquema Relacional:** modelação em PostgreSQL 16 (11 tabelas com migrações Alembic), normalização de DOIs, Ciência Vitae IDs, emails e nomes (remoção de acentos/pontuação).
@@ -82,12 +86,19 @@ Foram inspecionadas e caracterizadas duas fontes reais do ISLA:
 - **Preparação Vetorial (RAG):** construção de textos descritivos estruturados por publicação (`Título | Tipo | Ano | Revista | Escolas | Quartil | Autores | Referência`), *hashing* SHA-256 para indexação incremental e normalização L2 dos vetores `float32`.
 
 #### Fase 4 — Modelação (*Modeling*)
-- **Motor Determinístico:** funções SQL/Python em `backend/app/agent/tools/analytics.py` para KPIs, evolução anual, quartis, comparação interanual e rankings separados (`Teacher` vs. `Student`).
-- **Orquestração Híbrida e Router Rápido:** em `backend/app/agent/graph.py`, pedidos analíticos/temáticos inequívocos são encaminhados pelo *router* rápido diretamente para SQL ou RAG (<10 ms) antes do *streaming* SSE da resposta; pedidos livres ou ambíguos percorrem o ciclo completo de *tool calling* com guardrail anti-alucinação.
-- **Modelos Locais Avaliados (Ollama, RTX 4070 8 GB VRAM + 32 GB RAM):** `qwen3:4b` (2,5 GB), `qwen2.5:7b` (5,0 GB, `OLLAMA_CONTEXT_LENGTH=6144`, `temperature=0.0`, `max_tokens=900`), `qwen3:8b` (5,6 GB) e *embeddings* `nomic-embed-text` (274 MB).
+- **Motor Determinístico:** funções SQL/Python em `backend/app/agent/tools/analytics.py` (`get_scientific_production_report_data`, `query_publications_analytics`, `query_researchers_directory`, `find_researcher`) para KPIs, evolução anual, quartis, tipos de publicação, comparação `EST` vs. `ESG`, diretório de investigadores e rankings separados (`Teacher` vs. `Student`).
+- **Orquestração Híbrida e Router Rápido:** em `backend/app/agent/graph.py`, pedidos analíticos/temáticos inequívocos são encaminhados pelo *router* rápido diretamente para SQL ou RAG (<10 ms) antes do *streaming* SSE da resposta; pedidos livres percorrem o ciclo completo de *tool calling* com *guardrail* anti-alucinação.
+- **Perfis de Modelos Locais (Ollama, RTX 4070 8 GB VRAM + 32 GB RAM):** **Rápido** (`qwen2.5:7b`, por omissão), **Médio** (`Qwen3.5-9B` GGUF Q4_K_M) e **Lento** (`Qwen2.5-14B-Instruct` GGUF IQ4_XS), além dos *baselines* `qwen3:4b` e `qwen3:8b`, e *embeddings* `nomic-embed-text` (274 MB).
 
-#### Fase 5 — Avaliação (*Evaluation*)
-Executada de forma reproduzível via `research/experiments/run_benchmark.py` sobre os 10 cenários de `research/test-dataset/benchmark_questions.json` (incluindo *baseline* determinístico, comparação multi-modelo e ablação A/B/C):
+#### Fase 5 — Critérios e Plano de Avaliação (*Evaluation*)
+Os critérios formais de avaliação dividem-se em cinco eixos quantitativos:
+1. **Exatidão Numérica e Cruzamento (%):** correspondência exata face ao *ground truth* SQL (API × Excel) em KPIs, quartis, tipos de publicação e comparações `EST` vs. `ESG` (meta: `100%`).
+2. **Fidelidade e Abstenção (%):** taxa de citação de fontes/`reproducibility_id` (meta: `100%`), taxa de afirmações não fundamentadas (meta: `0%`) e resposta correta a pedidos fora de âmbito/ambíguos.
+3. **Conformidade RBAC e Privacidade:** número de fugas de dados individuais ou contactos pessoais para perfis não autorizados (`faculty`/`student`) (meta: `0`).
+4. **Qualidade da Recuperação Temática (RAG):** cobertura de indexação (`100%`) e *precision@k* na pesquisa semântica sobre publicações.
+5. **Eficiência Operacional:** latência média, P95 e *Time-to-First-Token* em GPU local (meta: `<15s` no perfil Rápido).
+
+Executada de forma reproduzível via `research/experiments/run_benchmark.py` sobre os 10 cenários de `research/test-dataset/benchmark_questions.json` (incluindo *baseline* determinístico, comparação multi-modelo e ablação A/B/C), complementada por uma auditoria alargada de **44 perguntas reais** sobre o perfil Rápido (`qwen2.5:7b`, **44/44 cenários suportados**):
 
 | Config / Modelo | Cenários OK | Latência Média | P95 | Exatidão Numérica | Fontes | Cruzamento | Ambiguidade | Relatórios | Não Fundamentadas | Fugas RBAC |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -100,9 +111,18 @@ Executada de forma reproduzível via `research/experiments/run_benchmark.py` sob
 
 **Análise Preliminar:** O `qwen2.5:7b` superou `qwen3:4b` e `qwen3:8b` tanto em precisão (**10/10**) como em velocidade (**10,50s** média, `1,5 GB` de VRAM livre), mantendo **0 fugas RBAC** e **0% de afirmações não fundamentadas**. O *router* rápido com *streaming* SSE reduziu o *Time-to-First-Token* em consultas diretas para ~**5,4s**. Na Fase 2/Final será acrescentada a avaliação quantitativa dedicada ao módulo RAG (`precision@k`, fidelidade temática e comparação SQL vs. RAG).
 
+Complementarmente, num segundo conjunto de auditoria crítica (**10 perguntas críticas**, incluindo casos-armadilha) para validar candidatos alternativos ao perfil Rápido, o `qwen2.5:7b` voltou a destacar-se como melhor compromisso entre fiabilidade e latência:
+
+| Modelo (Auditoria 10 Perguntas Críticas) | Pontuação | Latência Média | Observação Principal |
+| :--- | :---: | :---: | :--- |
+| **`qwen2.5:7b` (Vencedor / Omissão)** | **9/10** | **5,81s** | Único desvio: pergunta-armadilha do Prémio Nobel encaminhada para o relatório geral |
+| `granite4.2:8b` | 8/10 | 8,76s | Vazou *tags* XML na resposta |
+| `Spark-X2.5-4B` | 8/10 | 21,67s | Lentidão elevada e recusas ocasionais |
+| `qwen3:4b` | 3/10 | 19,81s | Alucinação numérica |
+
 #### Fase 6 — Disponibilização do Protótipo (*Deployment*)
 - **Stack Containerizada (`docker-compose.yml`):** 4 serviços (`db` PostgreSQL 16, `ollama` com passthrough GPU NVIDIA, `backend` FastAPI + Alembic + sincronização automática a cada 12h, `frontend` React/Vite atrás de Nginx com suporte SSE).
-- **Qualidade e CI:** suite automatizada com **37 testes (`pytest`)**, *linting* (`ruff`) e verificação de tipos/build (`tsc -b && vite build`) executados continuamente em GitHub Actions (`.github/workflows/ci.yml`).
+- **Qualidade e CI:** suite automatizada com **43 testes (`pytest`)**, *linting* (`ruff`) e verificação de tipos/build (`tsc -b && vite build`) executados continuamente em GitHub Actions (`.github/workflows/ci.yml`).
 
 ---
 
@@ -119,9 +139,9 @@ Executada de forma reproduzível via `research/experiments/run_benchmark.py` sob
 ---
 
 ### 7. Referências Bibliográficas (APA 7.ª Edição)
-- Chapman, P., Clinton, J., Kerber, R., Khabaza, T., Reinartz, T., Shearer, C., & Wirth, R. (2000). *CRISP-DM 1.0: Step-by-step data mining guide*. SPSS Inc.
-- Diretiva (UE) 2022/2555 do Parlamento Europeu e do Conselho, de 14 de dezembro de 2022, relativa a medidas destinadas a garantir um elevado nível comum de cibersegurança na União (Diretiva NIS2). *Jornal Oficial da União Europeia*, L 333, 80–152.
-- Lewis, P., Perez, E., Piktus, A., Petroni, F., Karpukhin, V., Goyal, N., Küttler, H., Lewis, M., Yih, W.-T., Rocktäschel, T., Riedel, S., & Kiela, D. (2020). Retrieval-augmented generation for knowledge-intensive NLP tasks. *Advances in Neural Information Processing Systems*, 33, 9459–9474.
-- Regulamento (UE) 2016/679 do Parlamento Europeu e do Conselho, de 27 de abril de 2016, relativo à proteção das pessoas singulares no que diz respeito ao tratamento de dados pessoais e à livre circulação desses dados (RGPD). *Jornal Oficial da União Europeia*, L 119, 1–88.
-- Schick, T., Dwivedi-Yu, J., Dessì, R., Raileanu, R., Lomeli, M., Zettlemoyer, L., Cancedda, N., & Scialom, T. (2023). Toolformer: Language models can teach themselves to use tools. *Advances in Neural Information Processing Systems*, 36.
-- Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K., & Cao, Y. (2023). ReAct: Synergizing reasoning and acting in language models. *International Conference on Learning Representations (ICLR)*.
+- Chapman, P., Clinton, J., Kerber, R., Khabaza, T., Reinartz, T., Shearer, C., & Wirth, R. (2000). *CRISP-DM 1.0: Step-by-step data mining guide*. SPSS Inc. https://www.kde.cs.uni-kassel.de/wp-content/uploads/lehre/ws2012-13/kdd/files/CRISPWP-0800.pdf
+- Diretiva (UE) 2022/2555 do Parlamento Europeu e do Conselho, de 14 de dezembro de 2022, relativa a medidas destinadas a garantir um elevado nível comum de cibersegurança na União (Diretiva NIS2). *Jornal Oficial da União Europeia*, L 333, 80–152. http://data.europa.eu/eli/dir/2022/2555/oj
+- Lewis, P., Perez, E., Piktus, A., Petroni, F., Karpukhin, V., Goyal, N., Küttler, H., Lewis, M., Yih, W.-T., Rocktäschel, T., Riedel, S., & Kiela, D. (2020). Retrieval-augmented generation for knowledge-intensive NLP tasks. *Advances in Neural Information Processing Systems*, 33, 9459–9474. https://proceedings.neurips.cc/paper/2020/hash/6b493230205f780e1bc26945df7481e5-Abstract.html
+- Regulamento (UE) 2016/679 do Parlamento Europeu e do Conselho, de 27 de abril de 2016, relativo à proteção das pessoas singulares no que diz respeito ao tratamento de dados pessoais e à livre circulação desses dados (RGPD). *Jornal Oficial da União Europeia*, L 119, 1–88. http://data.europa.eu/eli/reg/2016/679/oj
+- Schick, T., Dwivedi-Yu, J., Dessì, R., Raileanu, R., Lomeli, M., Zettlemoyer, L., Cancedda, N., & Scialom, T. (2023). Toolformer: Language models can teach themselves to use tools. *Advances in Neural Information Processing Systems*, 36. https://doi.org/10.52202/075280-2997
+- Yao, S., Zhao, J., Yu, D., Du, N., Shafran, I., Narasimhan, K., & Cao, Y. (2023). ReAct: Synergizing reasoning and acting in language models. *International Conference on Learning Representations (ICLR)*. https://doi.org/10.48550/arXiv.2210.03629

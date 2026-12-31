@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Clock, X, Zap } from "lucide-react";
 
 import { AgentThinkingIndicator } from "@/components/AgentThinkingIndicator";
 import { ChatMessageCard } from "@/components/ChatMessageCard";
@@ -15,10 +16,15 @@ interface ChatPageProps {
   liveThinking: string;
   onTypingComplete: () => void;
   isSending: boolean;
+  messageQueue?: string[];
   error: string | null;
   modelTier: ModelTier;
   onChangeModelTier: (tier: ModelTier) => void;
   onSendMessage: (message: string) => Promise<void>;
+  onSteerMessage?: (message: string) => Promise<void>;
+  onStopStreaming?: () => void;
+  onRemoveQueuedMessage?: (index: number) => void;
+  onSteerQueuedMessage?: (index: number) => Promise<void>;
   onNewConversation: () => void;
   onOpenExcelImport: () => void;
 }
@@ -33,10 +39,15 @@ export function ChatPage({
   liveThinking,
   onTypingComplete,
   isSending,
+  messageQueue = [],
   error,
   modelTier,
   onChangeModelTier,
   onSendMessage,
+  onSteerMessage,
+  onStopStreaming,
+  onRemoveQueuedMessage,
+  onSteerQueuedMessage,
   onNewConversation,
   onOpenExcelImport,
 }: ChatPageProps) {
@@ -110,9 +121,50 @@ export function ChatPage({
       </div>
 
       <div className="shrink-0 bg-gradient-to-t from-[#212121] via-[#212121]/95 to-transparent pt-2">
+        {messageQueue.length > 0 && (
+          <div className="max-w-3xl mx-auto px-4 pb-1 space-y-1.5">
+            <div className="text-[10px] font-mono uppercase tracking-wider text-neutral-500 flex items-center gap-1.5">
+              <Clock className="w-3 h-3 text-emerald-400" />
+              Na fila ({messageQueue.length}) — será enviado automaticamente após a resposta atual
+            </div>
+            {messageQueue.map((qText, idx) => (
+              <div
+                key={`${idx}-${qText.slice(0, 12)}`}
+                className="flex items-center justify-between gap-2 rounded-xl border border-neutral-800 bg-neutral-900/90 px-3 py-1.5 text-xs text-neutral-200"
+              >
+                <span className="truncate">{qText}</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {onSteerQueuedMessage && (
+                    <button
+                      type="button"
+                      onClick={() => void onSteerQueuedMessage(idx)}
+                      title="Interromper resposta atual e enviar esta já"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-[10px] font-medium"
+                    >
+                      <Zap className="w-3 h-3" />
+                      Enviar já
+                    </button>
+                  )}
+                  {onRemoveQueuedMessage && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveQueuedMessage(idx)}
+                      title="Remover da fila"
+                      className="p-0.5 rounded-md hover:bg-neutral-800 text-neutral-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <VercelV0Chat
           compact
           onSend={onSendMessage}
+          onSteer={onSteerMessage}
+          onStop={onStopStreaming}
           onNewChat={onNewConversation}
           onOpenExcelImport={onOpenExcelImport}
           canUploadExcel={canUploadExcel}

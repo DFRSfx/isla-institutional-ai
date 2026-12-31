@@ -1,5 +1,5 @@
 export type UserRole = "admin" | "direction" | "faculty" | "student";
-export type ModelTier = "fast" | "balanced" | "accurate";
+export type ModelTier = "fast" | "balanced" | "accurate" | "cloud";
 
 export interface UserProfile {
   id: string;
@@ -127,6 +127,76 @@ export interface MessageItem {
   needs_clarification?: boolean;
   elapsed_seconds?: number;
   thinking_text?: string | null;
+  feedback_rating?: "up" | "down" | null;
+  feedback_reason?: string | null;
+  feedback_at?: string | null;
+}
+
+export interface SourcesSummary {
+  portal_version: string | null;
+  portal_record_count: number;
+  portal_synced_at: string | null;
+  excel_version: string | null;
+  excel_record_count: number;
+  excel_synced_at: string | null;
+  coverage_note: string;
+}
+
+export interface DataQualityReport {
+  generated_at: string;
+  reference_year: number;
+  portal_version: string | null;
+  portal_synced_at: string | null;
+  total_active_publications: number;
+  future_dated_publications: number;
+  missing_quartile_count: number;
+  missing_quartile_pct: number;
+  phd_teachers_missing_scopus_total: number;
+  phd_teachers_missing_scopus_by_school: Record<string, number>;
+  total_students: number;
+  students_with_linked_publications: number;
+  pending_author_matches: number;
+}
+
+export interface ProductionMetrics {
+  started_at: string;
+  llm_provider: string;
+  llm_model: string;
+  external_endpoint: boolean;
+  total_requests: number;
+  error_count: number;
+  error_rate_pct: number;
+  fallback_count: number;
+  fallback_rate_pct: number;
+  audit_fallbacks_total: number;
+  domain_gate_blocked: number;
+  latency_p50_ms: number;
+  latency_p95_ms: number;
+  tokens_in_est: number;
+  tokens_out_est: number;
+  cost_usd_est: number;
+  monthly_cost_cap_usd: number;
+  budget_used_pct: number;
+  budget_exceeded: boolean;
+  ollama: {
+    status: string;
+    latency_ms: number;
+    models_count?: number;
+    error?: string;
+  };
+}
+
+export interface FeedbackSummary {
+  total: number;
+  up: number;
+  down: number;
+  recent_negative: Array<{
+    message_id: string;
+    conversation_id: string;
+    reason: string | null;
+    feedback_at: string | null;
+    answer_preview: string;
+  }>;
 }
 
 export interface SourceSnapshot {

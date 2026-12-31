@@ -7,12 +7,14 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import admin, agent, audit, auth, data, imports, reports, sync
 from app.core.config import get_settings
+from app.services.observability import configure_logging
 from app.services.scheduler import portal_auto_sync_loop
 
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
+    configure_logging(settings.log_format)
     sync_task: asyncio.Task[None] | None = None
     if settings.portal_auto_sync_enabled:
         sync_task = asyncio.create_task(portal_auto_sync_loop(settings=settings))

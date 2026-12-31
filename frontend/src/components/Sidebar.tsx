@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 
+import { api } from "@/services/api";
 import { cn } from "@/lib/utils";
 import type { ConversationItem, UserProfile } from "@/types/api";
 
@@ -68,6 +69,8 @@ function getInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+const RECENT_PAGE_SIZE = 20;
+
 export function Sidebar({
   user,
   activeSection,
@@ -84,14 +87,27 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingDeleteConv, setPendingDeleteConv] = useState<ConversationItem | null>(null);
   const [menuState, setMenuState] = useState<MenuState | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [visibleRecentCount, setVisibleRecentCount] = useState(RECENT_PAGE_SIZE);
+  const [loadingMoreChats, setLoadingMoreChats] = useState(false);
+  const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchSelectedIndex, setSearchSelectedIndex] = useState(0);
+  const [searchResults, setSearchResults] = useState<
+    Array<{
+      id: string;
+      title: string;
+      is_pinned: boolean;
+      snippet: string | null;
+      match_source: "title" | "message";
+    }> | null
+  >(null);
+  const [isSearching, setIsSearching] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -128,13 +144,12 @@ export function Sidebar({
     const handlePointerDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuState(null);
-        setConfirmDeleteId(null);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setMenuState(null);
-        setConfirmDeleteId(null);
+        setPendingDeleteConv(null);
         return;
       }
       const key = e.key.toLowerCase();
@@ -189,13 +204,73 @@ export function Sidebar({
     ];
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
-  const modalConversations = normalizedQuery
-    ? conversations.filter((conv) => conv.title.toLowerCase().includes(normalizedQuery))
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!searchOpen || q.length < 2) {
+      setSearchResults(null);
+      setIsSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setIsSearching(true);
+    const timer = window.setTimeout(() => {
+      void api
+        .searchConversations(q)
+        .then((rows) => {
+          if (!cancelled) {
+            setSearchResults(rows);
+            setSearchSelectedIndex(0);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setSearchResults(null);
+        })
+        .finally(() => {
+          if (!cancelled) setIsSearching(false);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchOpen, searchQuery]);
+
+  const modalConversations: Array<{
+    id: string;
+    title: string;
+    is_pinned: boolean;
+    snippet?: string | null;
+  }> = normalizedQuery
+    ? searchResults !== null
+      ? searchResults
+      : conversations.filter((conv) => conv.title.toLowerCase().includes(normalizedQuery))
     : conversations;
 
   const pinnedConversations = conversations.filter((c) => !c.is_archived && c.is_pinned);
   const recentConversations = conversations.filter((c) => !c.is_archived && !c.is_pinned);
   const archivedConversations = conversations.filter((c) => c.is_archived);
+  const hasMoreRecent = visibleRecentCount < recentConversations.length;
+  const displayedRecentConversations = recentConversations.slice(0, visibleRecentCount);
+
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel || !hasMoreRecent) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !loadingMoreChats) {
+          setLoadingMoreChats(true);
+          window.setTimeout(() => {
+            setVisibleRecentCount((prev) => prev + RECENT_PAGE_SIZE);
+            setLoadingMoreChats(false);
+          }, 220);
+        }
+      },
+      { threshold: 0.1 },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreRecent, loadingMoreChats, recentConversations.length]);
 
   const userInitials = getInitials(user.full_name || user.email);
 
@@ -214,7 +289,6 @@ export function Sidebar({
     const menuHeight = 220;
     const left = Math.min(rect.right + 6, window.innerWidth - menuWidth - 12);
     const top = Math.min(rect.top, window.innerHeight - menuHeight - 12);
-    setConfirmDeleteId(null);
     setMenuState((prev) =>
       prev?.conversation.id === conv.id ? null : { conversation: conv, top, left },
     );
@@ -277,7 +351,6 @@ export function Sidebar({
           type="button"
           onClick={() => {
             setMenuState(null);
-            setConfirmDeleteId(null);
             onSelectSection("chat");
             onSelectConversation(conv.id);
             if (isMobile) onCloseMobile();
@@ -439,7 +512,14 @@ export function Sidebar({
             </p>
           ) : (
             <div className="space-y-0.5">
-              {recentConversations.map((conv) => renderConversationRow(conv, isMobile))}
+              {displayedRecentConversations.map((conv) => renderConversationRow(conv, isMobile))}
+              {hasMoreRecent && (
+                <div ref={loadMoreSentinelRef} className="px-2.5 pt-2 pb-1 space-y-2.5">
+                  <div className="h-3 w-3/4 rounded-full animate-chat-skeleton" />
+                  <div className="h-3 w-1/2 rounded-full animate-chat-skeleton" />
+                  <div className="h-3 w-2/3 rounded-full animate-chat-skeleton" />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -666,38 +746,77 @@ export function Sidebar({
 
           <div className="my-1 h-px bg-white/[0.08]" />
 
-          {confirmDeleteId === menuState.conversation.id ? (
-            <div className="flex items-center gap-1 px-1.5 py-1">
-              <button
-                type="button"
-                onClick={() => {
-                  const id = menuState.conversation.id;
-                  setConfirmDeleteId(null);
-                  setMenuState(null);
-                  onDeleteConversation(id);
-                }}
-                className="flex-1 px-2.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-medium transition-colors"
+          <button
+            type="button"
+            onClick={() => {
+              setPendingDeleteConv(menuState.conversation);
+              setMenuState(null);
+            }}
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span>Eliminar</span>
+          </button>
+        </div>
+      )}
+
+      {/* Modal de confirmação de eliminação (estilo limpo) */}
+      {pendingDeleteConv && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center px-4 bg-black/60 backdrop-blur-[2px]"
+          onClick={() => setPendingDeleteConv(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-conv-title"
+            className="w-full max-w-[420px] rounded-2xl bg-[#262626] border border-white/[0.1] shadow-[0_24px_64px_rgba(0,0,0,0.65)] p-5 animate-chat-step-enter"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <h2
+                id="delete-conv-title"
+                className="text-base font-semibold text-white tracking-tight"
               >
-                Confirmar
-              </button>
+                Eliminar conversa?
+              </h2>
               <button
                 type="button"
-                onClick={() => setConfirmDeleteId(null)}
-                className="px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-neutral-300 text-xs transition-colors"
+                onClick={() => setPendingDeleteConv(null)}
+                aria-label="Fechar"
+                className="p-1 -m-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="mt-2.5 text-sm text-neutral-300 leading-relaxed">
+              Esta ação não pode ser anulada. A conversa{" "}
+              <span className="font-medium text-white">“{pendingDeleteConv.title}”</span> e todas
+              as mensagens associadas serão eliminadas permanentemente.
+            </p>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteConv(null)}
+                className="px-4 py-2 rounded-full bg-neutral-700/70 hover:bg-neutral-700 text-xs font-medium text-neutral-100 transition-colors cursor-pointer"
               >
                 Cancelar
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = pendingDeleteConv.id;
+                  setPendingDeleteConv(null);
+                  onDeleteConversation(id);
+                }}
+                className="px-4 py-2 rounded-full bg-red-500/15 hover:bg-red-500/25 border border-red-500/25 text-xs font-medium text-red-400 hover:text-red-300 transition-colors cursor-pointer"
+              >
+                Eliminar conversa
+              </button>
             </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmDeleteId(menuState.conversation.id)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-red-400 hover:bg-red-500/10 hover:text-red-300 transition-colors"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span>Eliminar</span>
-            </button>
-          )}
+          </div>
         </div>
       )}
 
@@ -761,7 +880,11 @@ export function Sidebar({
             {/* Results List */}
             <div className="px-3 py-3 max-h-[58vh] overflow-y-auto">
               <div className="px-3 pb-2 text-xs font-medium text-neutral-400">
-                {normalizedQuery ? "Resultados" : "Conversas recentes"}
+                {normalizedQuery
+                  ? isSearching
+                    ? "A pesquisar nas conversas..."
+                    : "Resultados"
+                  : "Conversas recentes"}
               </div>
               {modalConversations.length === 0 ? (
                 <p className="px-3 py-6 text-sm text-neutral-500 text-center">
@@ -789,9 +912,16 @@ export function Sidebar({
                             : "text-neutral-200 hover:bg-white/[0.06]",
                         )}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <MessageCircle className="w-4 h-4 text-neutral-400 shrink-0" />
-                          <span className="truncate">{conv.title}</span>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <MessageCircle className="w-4 h-4 text-neutral-400 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <div className="truncate">{conv.title}</div>
+                            {conv.snippet && (
+                              <div className="text-[11px] text-neutral-400 truncate mt-0.5">
+                                {conv.snippet}
+                              </div>
+                            )}
+                          </div>
                         </div>
                         {conv.is_pinned && (
                           <Pin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />

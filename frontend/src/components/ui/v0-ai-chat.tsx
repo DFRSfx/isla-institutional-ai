@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   ArrowUpIcon,
   BarChart3,
   Check,
@@ -13,7 +14,10 @@ import {
   Minimize2,
   Plus,
   Search,
+  Square,
   UserSearch,
+  X,
+  Zap,
 } from "lucide-react";
 
 import { Textarea } from "@/components/ui/textarea";
@@ -83,6 +87,8 @@ const SLASH_COMMANDS: SlashCommand[] = [
 
 export interface VercelV0ChatProps {
   onSend?: (message: string) => void | Promise<void>;
+  onSteer?: (message: string) => void | Promise<void>;
+  onStop?: () => void;
   onNewChat?: () => void;
   onOpenExcelImport?: () => void;
   canUploadExcel?: boolean;
@@ -99,24 +105,32 @@ const MODEL_OPTIONS: Array<{
   label: string;
   modelLabel: string;
   hint: string;
+  external?: boolean;
 }> = [
   {
     id: "fast",
     label: "Rápido",
     modelLabel: "Qwen 2.5 7B",
-    hint: "Padrão · 100% GPU · ~5–17s",
+    hint: "Padrão · 100% GPU · ~6,9s (P1–P10)",
   },
   {
     id: "balanced",
     label: "Médio",
     modelLabel: "Qwen 3.5 9B",
-    hint: "Equilíbrio · 3/3 precisão · ~24s",
+    hint: "Equilíbrio · 5/10 P1–P10 · ~12s",
   },
   {
     id: "accurate",
     label: "Lento",
     modelLabel: "Qwen 2.5 14B",
-    hint: "GPU+RAM · máximo rigor · ~100s",
+    hint: "GPU+RAM · mais rigor SQL · ~39s",
+  },
+  {
+    id: "cloud",
+    label: "Cloud",
+    modelLabel: "DeepSeek V4.1 Flash",
+    hint: "Externo · OpenRouter · 6/6 N1–N6 · ~3,2s",
+    external: true,
   },
 ];
 
@@ -125,6 +139,8 @@ const MAX_TEXTAREA_HEIGHT = 200;
 
 export function VercelV0Chat({
   onSend,
+  onSteer,
+  onStop,
   onNewChat,
   onOpenExcelImport,
   canUploadExcel = false,
@@ -141,6 +157,7 @@ export function VercelV0Chat({
   const [forceExpanded, setForceExpanded] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [confirmCloudOpen, setConfirmCloudOpen] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -241,9 +258,9 @@ export function VercelV0Chat({
     });
   };
 
-  const submitMessage = async (textToSend?: string) => {
+  const submitMessage = async (textToSend?: string, steerNow = false) => {
     const raw = (textToSend ?? value).trim();
-    if (!raw || isLoading) return;
+    if (!raw) return;
     const finalMessage =
       mode === "report" &&
       !textToSend &&
@@ -257,6 +274,10 @@ export function VercelV0Chat({
     setValue("");
     setForceExpanded(false);
     syncTextareaLayout("", true);
+    if (steerNow && isLoading && onSteer) {
+      await onSteer(finalMessage);
+      return;
+    }
     await onSend?.(finalMessage);
   };
 
@@ -305,11 +326,7 @@ export function VercelV0Chat({
       )}
     >
       {!compact && (
-        <div className="text-center space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.08] bg-[#2a2a2a] text-[11px] font-mono tracking-wider uppercase text-neutral-300">
-            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            ISLA · Agente Científico & Institucional
-          </div>
+        <div className="text-center space-y-2.5">
           <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
             O que queres analisar hoje?
           </h1>
@@ -577,8 +594,12 @@ export function VercelV0Chat({
                         key={opt.id}
                         type="button"
                         onClick={() => {
-                          onChangeModelTier?.(opt.id);
                           setModelMenuOpen(false);
+                          if (opt.external && modelTier !== opt.id) {
+                            setConfirmCloudOpen(true);
+                            return;
+                          }
+                          onChangeModelTier?.(opt.id);
                         }}
                         className={cn(
                           "w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left transition-colors",
@@ -591,6 +612,11 @@ export function VercelV0Chat({
                             <span className="text-[11px] text-neutral-400 font-normal">
                               · {opt.modelLabel}
                             </span>
+                            {opt.external && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] font-medium">
+                                Externo
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-neutral-400 truncate">{opt.hint}</div>
                         </div>
@@ -602,26 +628,53 @@ export function VercelV0Chat({
               )}
             </div>
 
-            <button
-              type="button"
-              disabled={!value.trim() || isLoading}
-              onClick={() => void submitMessage()}
-              className={cn(
-                "w-8 h-8 rounded-full text-sm transition-all flex items-center justify-center",
-                value.trim() && !isLoading
-                  ? "bg-white text-black hover:bg-neutral-200 cursor-pointer shadow-sm"
-                  : "text-neutral-500 bg-white/[0.08] cursor-not-allowed",
-              )}
-            >
-              {isLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin text-neutral-300" />
-              ) : (
-                <ArrowUpIcon
-                  className={cn("w-4 h-4", value.trim() ? "text-black" : "text-neutral-500")}
-                />
-              )}
-              <span className="sr-only">Enviar</span>
-            </button>
+            {isLoading && value.trim() && onSteer && (
+              <button
+                type="button"
+                onClick={() => void submitMessage(undefined, true)}
+                title="Interromper resposta atual e enviar esta já"
+                className="h-8 px-2.5 rounded-full text-[11px] font-medium bg-amber-500/20 text-amber-200 border border-amber-400/30 hover:bg-amber-500/30 transition-colors flex items-center gap-1 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Interpolar já</span>
+              </button>
+            )}
+
+            {isLoading && !value.trim() && onStop ? (
+              <button
+                type="button"
+                onClick={onStop}
+                title="Parar geração atual"
+                className="w-8 h-8 rounded-full bg-white text-black hover:bg-neutral-200 transition-all flex items-center justify-center cursor-pointer shadow-sm"
+              >
+                <Square className="w-3.5 h-3.5 fill-black text-black" />
+                <span className="sr-only">Parar</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!value.trim()}
+                onClick={() => void submitMessage()}
+                title={isLoading ? "Adicionar à fila de espera" : "Enviar"}
+                className={cn(
+                  "w-8 h-8 rounded-full text-sm transition-all flex items-center justify-center",
+                  value.trim()
+                    ? isLoading
+                      ? "bg-emerald-400 text-black hover:bg-emerald-300 cursor-pointer shadow-sm"
+                      : "bg-white text-black hover:bg-neutral-200 cursor-pointer shadow-sm"
+                    : "text-neutral-500 bg-white/[0.08] cursor-not-allowed",
+                )}
+              >
+                {isLoading && !value.trim() ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-neutral-300" />
+                ) : (
+                  <ArrowUpIcon
+                    className={cn("w-4 h-4", value.trim() ? "text-black" : "text-neutral-500")}
+                  />
+                )}
+                <span className="sr-only">{isLoading ? "Adicionar à fila" : "Enviar"}</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -673,6 +726,75 @@ export function VercelV0Chat({
           </div>
         )}
       </div>
+
+      {confirmCloudOpen && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center px-4 bg-black/60 backdrop-blur-[2px]"
+          onClick={() => setConfirmCloudOpen(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-cloud-title"
+            className="w-full max-w-[440px] rounded-2xl bg-[#262626] border border-white/[0.1] shadow-[0_24px_64px_rgba(0,0,0,0.65)] p-5 animate-chat-step-enter"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                <h2
+                  id="confirm-cloud-title"
+                  className="text-base font-semibold text-white tracking-tight"
+                >
+                  Usar modelo externo (DeepSeek)?
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmCloudOpen(false)}
+                aria-label="Fechar"
+                className="p-1 -m-1 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.08] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-3 space-y-2 text-sm text-neutral-300 leading-relaxed">
+              <p>
+                Este modelo corre via <strong className="text-white">OpenRouter</strong> (servidor
+                externo fora da rede local do ISLA).
+              </p>
+              <p className="text-xs text-neutral-400">
+                A pergunta e o contexto necessário para responder serão enviados para fora da
+                infraestrutura local e podem gerar custos na conta OpenRouter. O porteiro local{" "}
+                <strong className="text-neutral-200">SIM/NAO</strong>, o{" "}
+                <strong className="text-neutral-200">RBAC</strong> e o{" "}
+                <strong className="text-neutral-200">SQL só-leitura</strong> continuam ativos.
+              </p>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmCloudOpen(false)}
+                className="px-4 py-2 rounded-full bg-neutral-700/70 hover:bg-neutral-700 text-xs font-medium text-neutral-100 transition-colors cursor-pointer"
+              >
+                Manter local
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeModelTier?.("cloud");
+                  setConfirmCloudOpen(false);
+                }}
+                className="px-4 py-2 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-xs font-medium text-amber-300 hover:text-amber-200 transition-colors cursor-pointer"
+              >
+                Confirmar e usar DeepSeek
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

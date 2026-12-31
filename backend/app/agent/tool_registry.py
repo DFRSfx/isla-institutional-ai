@@ -10,7 +10,9 @@ from app.agent.tools import (
     get_scientific_production_report_data,
     query_publications_analytics,
     query_researchers_directory,
+    run_readonly_sql,
 )
+from app.core.permissions import can_view_all_researchers
 from app.services.report_generator import ReportGeneratorService
 from app.services.semantic_search import EmbeddingClientError, search_publications_semantic
 
@@ -24,6 +26,40 @@ OPENAI_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "de dados sincronizadas (API do Portal Científico e Excel de docentes)."
             ),
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "run_readonly_sql",
+            "description": (
+                "Executa UMA consulta PostgreSQL SELECT só-leitura (com RBAC; apenas admin/direction). "
+                "IDEAL para perguntas compostas, comparações entre N investigadores, múltiplas janelas "
+                "temporais, rankings com filtros cruzados (escola + citações + Scopus/WoS + Q1) ou "
+                "contagens combinadas. Schema permitido:\n"
+                "- schools(id, code, name) -- code IN ('EST','ESG')\n"
+                "- researchers(id, name, school_id, category, degree_code, ciencia_vitae_id, "
+                "scopus_author_id, wos_researcher_id, google_scholar_id, scholar_h_index, scopus_h_index, wos_h_index) "
+                "-- SEM coluna is_active! Índices H estão aqui (não existe outra tabela). FK: school_id = schools.id; category IN ('Teacher','Student'); degree_code IN ('D','M','L','N')\n"
+                "- publications(id, title, year, pub_type, venue_name, quartile, is_indexed_scopus, is_indexed_wos, "
+                "is_open_access, citations_count, is_active) -- Filtrar sempre publications.is_active = true; usar venue_name para revista/conferência\n"
+                "- publication_authors(publication_id, researcher_id) "
+                "-- FK: publication_id = publications.id AND researcher_id = researchers.id\n"
+                "Regras SQL: (1) usar COUNT(DISTINCT r.id) ao contar investigadores com JOINs; "
+                "(2) ao procurar por nome, separar primeiro e último nome (ex.: name ILIKE '%Jorge%' AND name ILIKE '%Duque%'); "
+                "(3) calcular totais/diferenças diretamente no SQL (não somar de cabeça)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "sql": {
+                        "type": "string",
+                        "description": "Uma única query PostgreSQL SELECT válida (sem comentários nem ponto e vírgula final múltiplo).",
+                    }
+                },
+                "required": ["sql"],
+                "additionalProperties": False,
+            },
         },
     },
     {
@@ -267,6 +303,34 @@ class ToolExecutionOutput:
     audit_meta: dict[str, Any]
     analytics_summary: dict[str, Any] | None = None
     report_bundle: dict[str, Any] | None = None
+
+
+_ADMIN_ORTHOGONAL_TOOLS = frozenset(
+    {
+        "run_readonly_sql",
+        "search_publications_semantic",
+        "get_scientific_production_report_data",
+        "get_data_sources_status",
+    }
+)
+_USER_SAFE_TOOLS = frozenset(
+    {
+        "find_researcher",
+        "get_scientific_production_report_data",
+        "search_publications_semantic",
+        "get_data_sources_status",
+    }
+)
+
+
+def get_tool_schemas_for_role(role: str) -> list[dict[str, Any]]:
+    """
+    Expõe apenas 4 ferramentas ortogonais (zero sobreposição) por perfil RBAC:
+    - admin/direction: SQL só-leitura + RAG + relatório PDF/Excel + estado das fontes
+    - faculty/student: nunca expõe SQL livre (mantém apenas consultas seguras/agregadas)
+    """
+    allowed = _ADMIN_ORTHOGONAL_TOOLS if can_view_all_researchers(role) else _USER_SAFE_TOOLS
+    return [t for t in OPENAI_TOOL_SCHEMAS if t["function"]["name"] in allowed]
 
 
 def execute_registered_tool(
@@ -648,6 +712,21 @@ def execute_registered_tool(
                 "tool": name,
                 "total_matching": res.get("total_matching", 0),
                 "nominal_restricted": res.get("nominal_restricted", False),
+            },
+        )
+
+    if name == "run_readonly_sql":
+        sql_query = str(arguments.get("sql") or "")
+        res = run_readonly_sql(ctx, sql_query)
+        return ToolExecutionOutput(
+            tool_name=name,
+            llm_payload=res,
+            sources=res.get("sources", []),
+            audit_meta={
+                "tool": name,
+                "row_count": res.get("row_count", 0),
+                "access_denied": res.get("access_denied", False),
+                "error": res.get("error"),
             },
         )
 

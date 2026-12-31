@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, Lock, ShieldCheck, User } from "lucide-react";
+import { ArrowRight, Lock, User } from "lucide-react";
 
 import { ApiError, api } from "@/services/api";
 import type { UserProfile } from "@/types/api";
@@ -38,10 +38,6 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         <div className="space-y-3 text-center">
           <div className="flex justify-center pb-1">
             <img src="/isla-gaia-mono.svg" alt="ISLA Gaia" className="h-12 w-auto" />
-          </div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-neutral-800 bg-neutral-900 text-[11px] font-mono uppercase tracking-wider text-neutral-400">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            ISLA Institutional AI · MVP v1.0
           </div>
           <h1 className="text-3xl font-semibold tracking-tight text-white">
             Acesso Institucional
@@ -111,7 +107,7 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         </form>
 
         <p className="text-center text-xs text-neutral-500 font-mono">
-          RBAC aplicado no backend · Perfis: Administrador · Direção · Docente
+          RBAC aplicado no backend · Perfis: Administrador · Direção · Docente · Estudante
         </p>
       </div>
     </div>
